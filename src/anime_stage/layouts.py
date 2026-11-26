@@ -1,18 +1,23 @@
-"""Full-bleed Stage and Grid layout compositors filling 100% of the terminal."""
+"""Full-bleed Stage and Grid layout compositors with shadows, afterimages, and VFX."""
 
 from __future__ import annotations
 
 import math
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 import numpy as np
 
-from anime_stage.characters import CharacterAgent, CharacterSpec
+from anime_stage.characters import AFTERIMAGE_TINTS, CharacterAgent, CharacterSpec
+from anime_stage.particles import ParticleSystem
 from anime_stage.scenes import SCENES, render_scene
-from anime_stage.sprites import alpha_blit, cover_crop_resize, draw_emote
+from anime_stage.sprites import alpha_blit, alpha_blit_tinted, cover_crop_resize, draw_emote
+
+_STATELESS_GRID_ACTIONS = ("dance", "signature", "jump", "walk", "wave")
 
 
-def _draw_ground_shadow(canvas: np.ndarray, cx: int, cy: int, rx: int, ry: int) -> None:
+def _draw_ground_shadow(
+    canvas: np.ndarray, cx: int, cy: int, rx: int, ry: int, intensity: float = 0.45
+) -> None:
     """Blend a soft dark elliptical shadow beneath a character on the ground."""
     h, w, _ = canvas.shape
     x0 = max(0, cx - rx)
@@ -25,7 +30,7 @@ def _draw_ground_shadow(canvas: np.ndarray, cx: int, cy: int, rx: int, ry: int) 
     norm = ((xx - cx) / max(1.0, rx)) ** 2 + ((yy - cy) / max(1.0, ry)) ** 2
     mask = norm <= 1.0
     patch = canvas[y0:y1, x0:x1]
-    dark = (patch.astype(np.float32) * 0.45).astype(np.uint8)
+    dark = (patch.astype(np.float32) * max(0.25, min(0.9, 1.0 - intensity))).astype(np.uint8)
     patch[mask] = dark[mask]
 
 
@@ -36,7 +41,7 @@ def compute_grid_dimensions(count: int, width: int, height: int) -> Tuple[int, i
 
     best_score = float("inf")
     best_rc = (1, count)
-    target_aspect = 1.25  # Slightly wide panels look great for full-bleed anime scenes.
+    target_aspect = 1.25
 
     for rows in range(1, count + 1):
         cols = math.ceil(count / rows)
@@ -51,52 +56,94 @@ def compute_grid_dimensions(count: int, width: int, height: int) -> Tuple[int, i
     return best_rc
 
 
+def _render_agent_into_canvas(
+    canvas: np.ndarray,
+    agent: CharacterAgent,
+    base_sprite_h: int,
+    horizon_y: int,
+    floor_span: int,
+    width: int,
+    height: int,
+    t: float,
+) -> None:
+    """Render an agent's ground shadow, afterimages, articulated sprite, and emote."""
+    depth_scale = 0.88 + agent.depth * 0.22
+    sprite_h = max(12, min(height - 2, int(round(base_sprite_h * depth_scale))))
+    special_amt = min(1.0, agent.special_timer / 1.6) if agent.special_timer > 0 else 0.0
+
+    sprite = agent.spec.render_sprite(
+        target_h=sprite_h,
+        t=t + agent.phase,
+        walking=agent.walking,
+        special=special_amt,
+        facing=agent.facing,
+        action=agent.action,
+        action_progress=agent.action_progress,
+        squash_x=agent.squash_x,
+        squash_y=agent.squash_y,
+    )
+    sh, sw = sprite.shape[:2]
+    cx = int(round(agent.x * width))
+    foot_y = min(height - 1, horizon_y + int(round(agent.depth * floor_span)))
+    agent.ground_y_norm = foot_y / max(1, height)
+
+    # Scale shadow softly as character jumps/levitates higher.
+    height_shrink = max(0.45, 1.0 - agent.y_offset * 2.2)
+    shadow_rx = max(3, int(round((sw // 3) * height_shrink)))
+    shadow_ry = max(1, int(round((sh // 12) * height_shrink)))
+    _draw_ground_shadow(canvas, cx, foot_y, shadow_rx, shadow_ry, intensity=0.50 * height_shrink)
+
+    # Draw translucent tinted afterimages behind character during dash/signature/special.
+    if agent.afterimages:
+        tint = AFTERIMAGE_TINTS.get(agent.spec.id, (160, 225, 255))
+        for ax, ay, af, aa in agent.afterimages:
+            ghost = sprite if af == agent.facing else sprite[:, ::-1]
+            gx = int(round(ax * width)) - sw // 2
+            gy = foot_y - int(round(ay * height)) - sh
+            alpha_blit_tinted(canvas, ghost, gx, gy, alpha_scale=aa * 0.65, tint_rgb=tint)
+
+    lift_px = int(round(agent.y_offset * height))
+    top_y = foot_y - lift_px - sh
+    left_x = cx - sw // 2
+    alpha_blit(canvas, sprite, left_x, top_y)
+
+    if agent.emote and agent.emote_timer > 0:
+        emote_y = max(4, top_y - max(3, sh // 8))
+        draw_emote(canvas, agent.emote, cx, emote_y, scale=max(1, sh // 36))
+
+
 def render_stage_frame(
     agents: List[CharacterAgent],
     scene_id: str,
     width: int,
     height: int,
     t: float,
+    particles: Optional[ParticleSystem] = None,
 ) -> np.ndarray:
-    """Render all selected characters roaming together on one full-bleed animated stage."""
+    """Render all selected characters and world VFX on one full-bleed animated stage."""
     canvas = render_scene(scene_id, height, width, t)
+    if particles is not None:
+        particles.render(canvas, layer="bg")
+
     if not agents:
+        if particles is not None:
+            particles.render(canvas, layer="fg")
         return canvas
 
     meta = SCENES.get(scene_id, SCENES["sakura"])
     n = len(agents)
-    # Scale characters generously so they occupy the full terminal stage cleanly.
     scale_factor = 0.62 if n == 1 else (0.55 if n <= 3 else max(0.38, 0.58 - (n - 3) * 0.04))
     base_sprite_h = max(14, int(round(height * scale_factor)))
-
     horizon_y = int(height * meta.ground_ratio)
     floor_span = max(2, height - horizon_y - 2)
 
-    ordered = sorted(agents, key=lambda a: a.depth)
-    for agent in ordered:
-        depth_scale = 0.88 + agent.depth * 0.22
-        sprite_h = max(12, min(height - 2, int(round(base_sprite_h * depth_scale))))
-        special_amt = min(1.0, agent.special_timer / 1.6) if agent.special_timer > 0 else 0.0
-        sprite = agent.spec.render_sprite(
-            target_h=sprite_h,
-            t=t + agent.phase,
-            walking=agent.walking,
-            special=special_amt,
-            facing=agent.facing,
+    for agent in sorted(agents, key=lambda a: a.depth):
+        _render_agent_into_canvas(
+            canvas, agent, base_sprite_h, horizon_y, floor_span, width, height, t
         )
-        sh, sw = sprite.shape[:2]
-        cx = int(round(agent.x * width))
-        foot_y = min(height - 1, horizon_y + int(round(agent.depth * floor_span)))
-        top_y = foot_y - sh
-        left_x = cx - sw // 2
 
-        _draw_ground_shadow(canvas, cx, foot_y, max(4, sw // 3), max(1, sh // 12))
-        alpha_blit(canvas, sprite, left_x, top_y)
-
-        if agent.emote and agent.emote_timer > 0:
-            emote_y = max(4, top_y - max(3, sh // 8))
-            draw_emote(canvas, agent.emote, cx, emote_y, scale=max(1, sh // 34))
-
+    if particles is not None:
+        particles.render(canvas, layer="fg")
     return canvas
 
 
@@ -107,6 +154,8 @@ def render_grid_frame(
     height: int,
     t: float,
     special_timer: float = 0.0,
+    panel_agents: Optional[List[CharacterAgent]] = None,
+    panel_particles: Optional[List[ParticleSystem]] = None,
 ) -> np.ndarray:
     """Tile 100% of the terminal into an edge-to-edge full-bleed mosaic of characters."""
     if not specs:
@@ -127,13 +176,13 @@ def render_grid_frame(
         row_cols = min(cols, remaining)
         if row_cols <= 0:
             break
-        # Stretch the last row's cells evenly across 100% width so no dead space exists.
         x_edges = [int(round(c * width / row_cols)) for c in range(row_cols + 1)]
 
         for c in range(row_cols):
             x0, x1 = x_edges[c], x_edges[c + 1]
             cell_w = max(1, x1 - x0)
             spec = specs[idx]
+            cur_idx = idx
             idx += 1
 
             local_t = t + idx * 0.7
@@ -143,23 +192,52 @@ def render_grid_frame(
             else:
                 panel_scene = spec.default_scene if count > 1 else scene_id
                 panel = render_scene(panel_scene, cell_h, cell_w, local_t)
-                sprite_h = max(12, int(round(cell_h * 0.74)))
-                sprite = spec.render_sprite(
-                    target_h=sprite_h,
-                    t=local_t,
-                    walking=(int(local_t / 2.2) % 2 == 0),
-                    special=special_amt,
-                    facing=1 if (idx % 2 == 1) else -1,
-                )
-                sh, sw = sprite.shape[:2]
                 meta = SCENES.get(panel_scene, SCENES["sakura"])
-                foot_y = min(cell_h - 1, int(round(cell_h * (meta.ground_ratio + 0.11))))
-                _draw_ground_shadow(panel, cell_w // 2, foot_y, max(3, sw // 3), max(1, sh // 12))
-                alpha_blit(panel, sprite, (cell_w - sw) // 2, foot_y - sh)
+
+                if panel_agents is not None and cur_idx < len(panel_agents):
+                    p_agent = panel_agents[cur_idx]
+                    p_part = (
+                        panel_particles[cur_idx]
+                        if panel_particles is not None and cur_idx < len(panel_particles)
+                        else None
+                    )
+                    if p_part is not None:
+                        p_part.render(panel, layer="bg")
+                    sprite_h = max(12, int(round(cell_h * 0.72)))
+                    horizon_y = min(cell_h - 2, int(round(cell_h * (meta.ground_ratio + 0.08))))
+                    _render_agent_into_canvas(
+                        panel, p_agent, sprite_h, horizon_y, 2, cell_w, cell_h, t
+                    )
+                    if p_part is not None:
+                        p_part.render(panel, layer="fg")
+                else:
+                    # Stateless fallback cycles smoothly through lively actions.
+                    cycle_act = _STATELESS_GRID_ACTIONS[
+                        (int(local_t / 2.2) + cur_idx) % len(_STATELESS_GRID_ACTIONS)
+                    ]
+                    if special_amt > 0.0:
+                        cycle_act = "special"
+                    sprite_h = max(12, int(round(cell_h * 0.74)))
+                    sprite = spec.render_sprite(
+                        target_h=sprite_h,
+                        t=local_t,
+                        walking=(cycle_act == "walk"),
+                        special=special_amt,
+                        facing=1 if (idx % 2 == 1) else -1,
+                        action=cycle_act,
+                    )
+                    sh, sw = sprite.shape[:2]
+                    foot_y = min(cell_h - 1, int(round(cell_h * (meta.ground_ratio + 0.11))))
+                    jump_lift = (
+                        int(round(abs(math.sin(local_t * 4.5)) * cell_h * 0.12))
+                        if cycle_act == "jump"
+                        else 0
+                    )
+                    _draw_ground_shadow(panel, cell_w // 2, foot_y, max(3, sw // 3), max(1, sh // 12))
+                    alpha_blit(panel, sprite, (cell_w - sw) // 2, foot_y - jump_lift - sh)
 
             canvas[y0:y1, x0:x1] = panel
 
-            # Draw crisp 1px dark-indigo panel divider between adjacent cells.
             if c > 0 and x0 < width:
                 canvas[y0:y1, x0] = np.array([18, 16, 36], dtype=np.uint8)
         if r > 0 and y0 < height:
