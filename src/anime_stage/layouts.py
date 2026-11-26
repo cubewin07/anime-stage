@@ -1,4 +1,4 @@
-"""Full-bleed Stage and Grid layout compositors with shadows, afterimages, and VFX."""
+"""Full-bleed Stage and Grid layout compositors with retro pixel shadows and VFX."""
 
 from __future__ import annotations
 
@@ -10,15 +10,26 @@ import numpy as np
 from anime_stage.characters import AFTERIMAGE_TINTS, CharacterAgent, CharacterSpec
 from anime_stage.particles import ParticleSystem
 from anime_stage.scenes import SCENES, render_scene
-from anime_stage.sprites import alpha_blit, alpha_blit_tinted, cover_crop_resize, draw_emote
+from anime_stage.sprites import BASE_H, alpha_blit, alpha_blit_tinted, cover_crop_resize, draw_emote
 
 _STATELESS_GRID_ACTIONS = ("dance", "signature", "jump", "walk", "wave")
 
 
+def snap_pixel_sprite_height(desired_h: int, max_h: int) -> int:
+    """Snap built-in pixel sprite height to clean integer multiples of 32 when close."""
+    desired_h = max(12, desired_h)
+    candidates = [BASE_H * k for k in range(1, 7) if BASE_H * k <= max_h]
+    if candidates:
+        best = min(candidates, key=lambda h: abs(h - desired_h))
+        if desired_h * 0.65 <= best <= desired_h * 1.32:
+            return best
+    return max(12, min(max_h, desired_h))
+
+
 def _draw_ground_shadow(
-    canvas: np.ndarray, cx: int, cy: int, rx: int, ry: int, intensity: float = 0.45
+    canvas: np.ndarray, cx: int, cy: int, rx: int, ry: int, intensity: float = 0.28
 ) -> None:
-    """Blend a soft dark elliptical shadow beneath a character on the ground."""
+    """Paint a compact pixel-art contact shadow with checkerboard-dithered edge."""
     h, w, _ = canvas.shape
     x0 = max(0, cx - rx)
     x1 = min(w, cx + rx + 1)
@@ -28,9 +39,11 @@ def _draw_ground_shadow(
         return
     yy, xx = np.ogrid[y0:y1, x0:x1]
     norm = ((xx - cx) / max(1.0, rx)) ** 2 + ((yy - cy) / max(1.0, ry)) ** 2
-    mask = norm <= 1.0
+    inner = norm <= 0.56
+    checker = ((xx + yy) & 1) == 0
+    mask = inner | ((norm <= 1.0) & checker)
     patch = canvas[y0:y1, x0:x1]
-    dark = (patch.astype(np.float32) * max(0.25, min(0.9, 1.0 - intensity))).astype(np.uint8)
+    dark = (patch.astype(np.float32) * max(0.35, min(0.92, 1.0 - intensity))).astype(np.uint8)
     patch[mask] = dark[mask]
 
 
@@ -66,9 +79,14 @@ def _render_agent_into_canvas(
     height: int,
     t: float,
 ) -> None:
-    """Render an agent's ground shadow, afterimages, articulated sprite, and emote."""
-    depth_scale = 0.88 + agent.depth * 0.22
-    sprite_h = max(12, min(height - 2, int(round(base_sprite_h * depth_scale))))
+    """Render an agent's pixel contact shadow, afterimages, animated sprite, and emote."""
+    depth_scale = 0.90 + agent.depth * 0.16
+    raw_h = max(12, min(height - 2, int(round(base_sprite_h * depth_scale))))
+    sprite_h = (
+        snap_pixel_sprite_height(raw_h, height - 2)
+        if agent.spec.kind == "builtin"
+        else raw_h
+    )
     special_amt = min(1.0, agent.special_timer / 1.6) if agent.special_timer > 0 else 0.0
 
     sprite = agent.spec.render_sprite(
@@ -84,32 +102,33 @@ def _render_agent_into_canvas(
     )
     sh, sw = sprite.shape[:2]
     cx = int(round(agent.x * width))
-    foot_y = min(height - 1, horizon_y + int(round(agent.depth * floor_span)))
+    foot_y = min(height - 2, horizon_y + int(round(agent.depth * floor_span)))
     agent.ground_y_norm = foot_y / max(1, height)
 
-    # Scale shadow softly as character jumps/levitates higher.
+    # Compact pixel contact shadow directly beneath the feet.
     height_shrink = max(0.45, 1.0 - agent.y_offset * 2.2)
-    shadow_rx = max(3, int(round((sw // 3) * height_shrink)))
-    shadow_ry = max(1, int(round((sh // 14) * height_shrink)))
-    _draw_ground_shadow(canvas, cx, foot_y, shadow_rx, shadow_ry, intensity=0.35 * height_shrink)
+    shadow_rx = max(2, int(round(sw * 0.25 * height_shrink)))
+    shadow_ry = max(1, int(round(sh * 0.045 * height_shrink)))
+    _draw_ground_shadow(
+        canvas, cx, min(height - 1, foot_y + 1), shadow_rx, shadow_ry, intensity=0.28 * height_shrink
+    )
 
-    # Draw translucent tinted afterimages behind character during dash/signature/special.
     if agent.afterimages:
         tint = AFTERIMAGE_TINTS.get(agent.spec.id, (160, 225, 255))
         for ax, ay, af, aa in agent.afterimages:
             ghost = sprite if af == agent.facing else sprite[:, ::-1]
             gx = int(round(ax * width)) - sw // 2
-            gy = foot_y - int(round(ay * height)) - sh
+            gy = foot_y - int(round(ay * height)) - sh + 1
             alpha_blit_tinted(canvas, ghost, gx, gy, alpha_scale=aa * 0.65, tint_rgb=tint)
 
     lift_px = int(round(agent.y_offset * height))
-    top_y = foot_y - lift_px - sh
+    top_y = foot_y - lift_px - sh + 1
     left_x = cx - sw // 2
     alpha_blit(canvas, sprite, left_x, top_y)
 
     if agent.emote and agent.emote_timer > 0:
-        emote_y = max(4, top_y - max(3, sh // 8))
-        draw_emote(canvas, agent.emote, cx, emote_y, scale=max(1, sh // 24))
+        emote_y = max(4, top_y - max(3, sh // 9))
+        draw_emote(canvas, agent.emote, cx, emote_y, scale=max(1, sh // 32))
 
 
 def render_stage_frame(
@@ -132,10 +151,10 @@ def render_stage_frame(
 
     meta = SCENES.get(scene_id, SCENES["sakura"])
     n = len(agents)
-    scale_factor = 0.72 if n == 1 else (0.62 if n <= 3 else max(0.46, 0.64 - (n - 3) * 0.04))
+    scale_factor = 0.58 if n <= 3 else max(0.36, 0.56 - (n - 3) * 0.05)
     base_sprite_h = max(14, int(round(height * scale_factor)))
     horizon_y = int(height * meta.ground_ratio)
-    floor_span = max(2, height - horizon_y - 2)
+    floor_span = max(2, height - horizon_y - 3)
 
     for agent in sorted(agents, key=lambda a: a.depth):
         _render_agent_into_canvas(
@@ -203,21 +222,22 @@ def render_grid_frame(
                     )
                     if p_part is not None:
                         p_part.render(panel, layer="bg")
-                    sprite_h = max(12, int(round(cell_h * 0.66)))
-                    horizon_y = min(cell_h - 2, int(round(cell_h * (meta.ground_ratio + 0.12))))
+                    desired_h = max(12, int(round(cell_h * 0.62)))
+                    horizon_y = min(cell_h - 3, int(round(cell_h * (meta.ground_ratio + 0.12))))
                     _render_agent_into_canvas(
-                        panel, p_agent, sprite_h, horizon_y, 2, cell_w, cell_h, t
+                        panel, p_agent, desired_h, horizon_y, 2, cell_w, cell_h, t
                     )
                     if p_part is not None:
                         p_part.render(panel, layer="fg")
                 else:
-                    # Stateless fallback cycles smoothly through lively actions.
                     cycle_act = _STATELESS_GRID_ACTIONS[
                         (int(local_t / 2.2) + cur_idx) % len(_STATELESS_GRID_ACTIONS)
                     ]
                     if special_amt > 0.0:
                         cycle_act = "special"
-                    sprite_h = max(12, int(round(cell_h * 0.66)))
+                    sprite_h = snap_pixel_sprite_height(
+                        max(12, int(round(cell_h * 0.62))), max(12, cell_h - 2)
+                    )
                     sprite = spec.render_sprite(
                         target_h=sprite_h,
                         t=local_t,
@@ -227,14 +247,21 @@ def render_grid_frame(
                         action=cycle_act,
                     )
                     sh, sw = sprite.shape[:2]
-                    foot_y = min(cell_h - 2, int(round(cell_h * (meta.ground_ratio + 0.14))))
+                    foot_y = min(cell_h - 3, int(round(cell_h * (meta.ground_ratio + 0.14))))
                     jump_lift = (
                         int(round(abs(math.sin(local_t * 4.5)) * cell_h * 0.10))
                         if cycle_act == "jump"
                         else 0
                     )
-                    _draw_ground_shadow(panel, cell_w // 2, foot_y, max(3, sw // 3), max(1, sh // 14), intensity=0.35)
-                    alpha_blit(panel, sprite, (cell_w - sw) // 2, foot_y - jump_lift - sh)
+                    _draw_ground_shadow(
+                        panel,
+                        cell_w // 2,
+                        min(cell_h - 1, foot_y + 1),
+                        max(2, int(round(sw * 0.25))),
+                        max(1, int(round(sh * 0.045))),
+                        intensity=0.28,
+                    )
+                    alpha_blit(panel, sprite, (cell_w - sw) // 2, foot_y - jump_lift - sh + 1)
 
             canvas[y0:y1, x0:x1] = panel
 

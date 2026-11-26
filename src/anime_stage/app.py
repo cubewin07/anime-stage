@@ -31,9 +31,9 @@ _NEXT_ACTION_CYCLE = ("signature", "jump", "dash", "dance", "wave", "sleep")
 Renderer = Union[KittyGraphicsRenderer, HalfBlockRenderer]
 
 
-def _make_renderer(mode: str) -> Renderer:
+def _make_renderer(mode: str, scanlines: bool = False) -> Renderer:
     resolved = detect_renderer_mode(mode)
-    return KittyGraphicsRenderer() if resolved == "kitty" else HalfBlockRenderer()
+    return KittyGraphicsRenderer(crt_scanlines=scanlines) if resolved == "kitty" else HalfBlockRenderer()
 
 
 def _help_overlays(
@@ -41,7 +41,7 @@ def _help_overlays(
     rows: int,
     mode: str,
     scene_id: str,
-    renderer_name: str,
+    renderer: Renderer,
     speed: float,
     specs: List[CharacterSpec],
 ) -> List[Overlay]:
@@ -49,12 +49,13 @@ def _help_overlays(
     names = ", ".join(s.name for s in specs[:3])
     if len(specs) > 3:
         names += f" +{len(specs) - 3}"
+    scan_tag = " CRT" if isinstance(renderer, KittyGraphicsRenderer) and renderer.crt_scanlines else ""
     lines = [
-        f" Anime Stage [{mode.upper()} · {SCENES[scene_id].name} · {renderer_name.upper()} · {speed:.1f}x] ",
+        f" Anime Stage [{mode.upper()} · {SCENES[scene_id].name} · {renderer.mode_name.upper()}{scan_tag} · {speed:.1f}x] ",
         f" Active: {names} ",
-        " p: Picker  l: Stage/Grid  b: Backdrop  Space: Burst ",
-        " d: Dance   n: Next Action g: HD/HalfBlk r: Random    ",
-        " +/-: Speed ?: Hide Help                  q/Esc: Quit ",
+        " p: Picker  l: Stage/Grid   b: Backdrop   Space: Burst ",
+        " d: Dance   n: Next Action  g: Pixel/Half c: Scanlines  ",
+        " r: Random  +/-: Speed      ?: Hide Help  q/Esc: Quit  ",
     ]
     width = min(cols - 2, max(len(line) for line in lines))
     overlays: List[Overlay] = []
@@ -81,10 +82,12 @@ def run_stage(
     fps: int = 24,
     open_picker_first: bool = False,
     renderer_mode: str = "auto",
+    scanlines: bool = False,
 ) -> int:
     """Run the full-screen animated anime stage until the user quits."""
     rng = random.Random()
-    renderer: Renderer = _make_renderer(renderer_mode)
+    crt_enabled = scanlines
+    renderer: Renderer = _make_renderer(renderer_mode, scanlines=crt_enabled)
     target_fps = max(8, min(60, fps))
     frame_interval = 1.0 / target_fps
 
@@ -162,7 +165,7 @@ def run_stage(
                 )
 
             overlays = (
-                _help_overlays(cols, rows, current_mode, current_scene, renderer.mode_name, speed, specs)
+                _help_overlays(cols, rows, current_mode, current_scene, renderer, speed, specs)
                 if show_help
                 else None
             )
@@ -202,14 +205,18 @@ def run_stage(
                 idx = SCENE_ORDER.index(current_scene)
                 current_scene = SCENE_ORDER[(idx + 1) % len(SCENE_ORDER)]
             elif key == "g":
-                # Live toggle between HD Kitty Graphics and Half-Block TrueColor.
+                # Live toggle between retro Kitty Pixel Graphics and Half-Block TrueColor.
                 if isinstance(renderer, KittyGraphicsRenderer):
                     session.stream.write(KITTY_DELETE_ALL + "\x1b[2J")
                     session.stream.flush()
                     renderer = HalfBlockRenderer()
                 else:
-                    renderer = KittyGraphicsRenderer()
+                    renderer = KittyGraphicsRenderer(crt_scanlines=crt_enabled)
                 renderer.invalidate()
+            elif key == "c":
+                if isinstance(renderer, KittyGraphicsRenderer):
+                    crt_enabled = not crt_enabled
+                    renderer.crt_scanlines = crt_enabled
             elif key == "SPACE":
                 for agent in agents:
                     agent.trigger_special(1.6, particles=stage_particles)

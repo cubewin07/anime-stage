@@ -371,8 +371,8 @@ class ParticleSystem:
         if not self.particles:
             return
         h, w, _ = canvas_rgb.shape
-        scale_unit = max(1.0, min(w, h) * 0.035)
-        u = max(1, int(round(min(w, h) / 85.0)))
+        scale_unit = max(1.0, min(w, h) * 0.04)
+        u = max(1, int(round(min(w, h) / 110.0)))
 
         for p in self.particles:
             is_bg = p.kind in BG_KINDS

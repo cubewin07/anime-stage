@@ -372,29 +372,38 @@ class HalfBlockRenderer:
 
 
 class KittyGraphicsRenderer:
-    """HD Kitty Graphics Protocol renderer (Herdr / Ghostty / Kitty / WezTerm)."""
+    """16-bit retro Kitty Graphics Protocol renderer (Herdr / Ghostty / Kitty / WezTerm)."""
 
     mode_name = "kitty"
 
-    def __init__(self, max_dim: int = 520) -> None:
-        self.max_dim = max(128, max_dim)
+    def __init__(
+        self,
+        retro_max_dim: int = 192,
+        pixel_scale: int = 3,
+        crt_scanlines: bool = False,
+        max_dim: Optional[int] = None,
+    ) -> None:
+        resolved_dim = retro_max_dim if max_dim is None else max_dim
+        self.retro_max_dim = max(64, resolved_dim)
+        self.pixel_scale = max(1, pixel_scale)
+        self.crt_scanlines = crt_scanlines
         self._prev_grid: Optional[Tuple[int, int]] = None
         self._prev_overlay_rows: set[int] = set()
         self._needs_reset: bool = True
 
     def preferred_canvas_size(self, cols: int, rows: int) -> Tuple[int, int]:
-        """Compute HD pixel canvas matching true terminal pixel aspect ratio."""
+        """Compute retro pixel virtual canvas matching terminal pixel aspect ratio."""
         xpx, ypx = get_pixel_size()
         if xpx <= 0 or ypx <= 0:
             xpx = max(20, cols)
             ypx = max(16, rows * 2)
 
         if xpx >= ypx:
-            px_w = self.max_dim
-            px_h = int(round(self.max_dim * (ypx / xpx)))
+            px_w = self.retro_max_dim
+            px_h = int(round(self.retro_max_dim * (ypx / xpx)))
         else:
-            px_h = self.max_dim
-            px_w = int(round(self.max_dim * (xpx / ypx)))
+            px_h = self.retro_max_dim
+            px_w = int(round(self.retro_max_dim * (xpx / ypx)))
 
         # Ensure even dimensions >= 64.
         px_w = max(64, (px_w + 1) & ~1)
@@ -415,7 +424,7 @@ class KittyGraphicsRenderer:
         cols: Optional[int] = None,
         rows: Optional[int] = None,
     ) -> str:
-        """Encode an RGB uint8 HD canvas as a full-screen Kitty image behind text overlays."""
+        """Upscale a retro pixel frame cleanly with NEAREST and transmit via Kitty protocol."""
         if frame.ndim != 3 or frame.shape[2] != 3:
             raise ValueError(f"Expected (H, W, 3) RGB frame, got {frame.shape}")
         if frame.dtype != np.uint8:
@@ -426,8 +435,18 @@ class KittyGraphicsRenderer:
             cols = cols or t_cols
             rows = rows or t_rows
 
+        if self.pixel_scale > 1:
+            s = self.pixel_scale
+            scaled = np.repeat(np.repeat(frame, s, axis=0), s, axis=1)
+            if self.crt_scanlines:
+                scaled[s - 1 :: s] = (
+                    scaled[s - 1 :: s].astype(np.uint16) * 216 // 255
+                ).astype(np.uint8)
+        else:
+            scaled = frame
+
         buf = io.BytesIO()
-        Image.fromarray(frame, mode="RGB").save(buf, format="PNG", compress_level=1)
+        Image.fromarray(scaled, mode="RGB").save(buf, format="PNG", compress_level=1)
         b64 = base64.b64encode(buf.getvalue()).decode("ascii")
 
         out: list[str] = [SYNC_BEGIN]

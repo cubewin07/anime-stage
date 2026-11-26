@@ -78,7 +78,7 @@ def run_smoke_test(registry: CharacterRegistry) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="anime-stage",
-        description="Full-screen 24-bit HD animated anime characters for spare terminal panels.",
+        description="Full-screen 16-bit retro pixel-art animated anime characters for terminal panels.",
     )
     parser.add_argument(
         "--chars",
@@ -111,7 +111,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--renderer",
         choices=["auto", "kitty", "halfblock"],
         default="auto",
-        help="Graphics backend: 'kitty' (HD in Herdr/Ghostty/Kitty), 'halfblock', or 'auto' (default: auto)",
+        help="Graphics backend: 'kitty' (16-bit pixel grid in Herdr/Ghostty/Kitty), 'halfblock', or 'auto' (default: auto)",
+    )
+    parser.add_argument(
+        "--scanlines",
+        action="store_true",
+        help="Enable subtle retro CRT scanlines in Kitty pixel mode",
     )
     parser.add_argument(
         "--fps",
@@ -179,6 +184,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         fps=args.fps,
         open_picker_first=open_picker,
         renderer_mode=args.renderer,
+        scanlines=args.scanlines,
     )
 
 

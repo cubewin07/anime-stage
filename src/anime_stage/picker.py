@@ -9,6 +9,7 @@ from typing import List, Optional, Protocol, Set
 import numpy as np
 
 from anime_stage.characters import CharacterRegistry, CharacterSpec
+from anime_stage.layouts import _draw_ground_shadow, snap_pixel_sprite_height
 from anime_stage.scenes import SCENE_ORDER, SCENES, render_scene
 from anime_stage.sprites import alpha_blit, cover_crop_resize
 from anime_stage.terminal import Overlay, TerminalSession, get_size, read_key
@@ -94,7 +95,9 @@ def _render_picker_canvas(
             panel = render_scene(preview_scene, prev_h, prev_w, t)
             preview_actions = ("idle", "dance", "signature", "jump", "wave")
             preview_action = preview_actions[int(t / 2.2) % len(preview_actions)]
-            sprite_h = max(14, int(round(prev_h * 0.74)))
+            sprite_h = snap_pixel_sprite_height(
+                max(14, int(round(prev_h * 0.64))), max(14, prev_h - 4)
+            )
             sprite = active_spec.render_sprite(
                 target_h=sprite_h,
                 t=t,
@@ -105,13 +108,21 @@ def _render_picker_canvas(
             )
             sh, sw = sprite.shape[:2]
             meta = SCENES.get(preview_scene, SCENES["sakura"])
-            foot_y = min(prev_h - 1, int(round(prev_h * (meta.ground_ratio + 0.12))))
+            foot_y = min(prev_h - 3, int(round(prev_h * (meta.ground_ratio + 0.12))))
             jump_lift = (
-                int(round(abs(np.sin(t * 4.5)) * prev_h * 0.12))
+                int(round(abs(np.sin(t * 4.5)) * prev_h * 0.10))
                 if preview_action == "jump"
                 else 0
             )
-            alpha_blit(panel, sprite, (prev_w - sw) // 2, foot_y - jump_lift - sh)
+            _draw_ground_shadow(
+                panel,
+                prev_w // 2,
+                min(prev_h - 1, foot_y + 1),
+                max(2, int(round(sw * 0.25))),
+                max(1, int(round(sh * 0.045))),
+                intensity=0.28,
+            )
+            alpha_blit(panel, sprite, (prev_w - sw) // 2, foot_y - jump_lift - sh + 1)
 
         canvas[:prev_h, split_px:] = panel
         div_w = max(1, px_w // 260)
