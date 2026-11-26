@@ -73,18 +73,27 @@ def _render_picker_canvas(
             panel = cover_crop_resize(raw, prev_w, prev_h)
         else:
             panel = render_scene(preview_scene, prev_h, prev_w, t)
+            preview_actions = ("idle", "dance", "signature", "jump", "wave")
+            action_idx = int(t / 2.2) % len(preview_actions)
+            preview_action = preview_actions[action_idx]
             sprite_h = max(12, int(round(prev_h * 0.72)))
             sprite = active_spec.render_sprite(
                 target_h=sprite_h,
                 t=t,
-                walking=(int(t / 2.0) % 2 == 0),
+                walking=(preview_action == "walk"),
                 special=0.0,
                 facing=1,
+                action=preview_action,
             )
             sh, sw = sprite.shape[:2]
             meta = SCENES.get(preview_scene, SCENES["sakura"])
             foot_y = min(prev_h - 1, int(round(prev_h * (meta.ground_ratio + 0.12))))
-            alpha_blit(panel, sprite, (prev_w - sw) // 2, foot_y - sh)
+            jump_lift = (
+                int(round(abs(np.sin(t * 4.5)) * prev_h * 0.12))
+                if preview_action == "jump"
+                else 0
+            )
+            alpha_blit(panel, sprite, (prev_w - sw) // 2, foot_y - jump_lift - sh)
 
         canvas[:prev_h, split_col:] = panel
         canvas[:prev_h, split_col] = np.array([92, 74, 152], dtype=np.uint8)

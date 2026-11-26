@@ -9,16 +9,21 @@ import time
 from typing import List, Optional
 
 from anime_stage.app import run_stage
-from anime_stage.characters import CharacterAgent, CharacterRegistry
+from anime_stage.characters import CharacterAgent, CharacterRegistry, update_agent_interactions
 from anime_stage.layouts import render_grid_frame, render_stage_frame
+from anime_stage.particles import ParticleSystem
 from anime_stage.scenes import SCENE_ORDER
 from anime_stage.terminal import HalfBlockRenderer
 
 
 def run_smoke_test(registry: CharacterRegistry) -> int:
-    """Render frames headlessly across Stage and Grid modes and verify performance."""
+    """Render frames headlessly across Stage and Grid modes with VFX and verify performance."""
     specs = registry.all()
-    agents = CharacterAgent.create_group(specs[:4])
+    rng = random.Random(7)
+    agents = CharacterAgent.create_group(specs[:4], rng=rng)
+    particles = ParticleSystem(max_particles=140)
+    for a in agents:
+        a.trigger_special(1.6, particles=particles)
     renderer = HalfBlockRenderer()
 
     timings: list[tuple[str, float]] = []
@@ -30,9 +35,11 @@ def run_smoke_test(registry: CharacterRegistry) -> int:
             for i in range(10):
                 t = i * 0.05
                 if mode == "stage":
-                    frame = render_stage_frame(agents, "sakura", px_w, px_h, t)
+                    update_agent_interactions(agents, 0.05, rng, particles=particles)
+                    particles.step(0.05)
+                    frame = render_stage_frame(agents, "sakura", px_w, px_h, t, particles=particles)
                 else:
-                    frame = render_grid_frame(specs[:4], "cyber", px_w, px_h, t)
+                    frame = render_grid_frame(specs[:4], "cyber", px_w, px_h, t, special_timer=1.0)
                 ansi = renderer.render_to_ansi(frame)
                 assert ansi.startswith("\x1b[?2026h") and ansi.endswith("\x1b[?2026l")
             avg_ms = (time.perf_counter() - t0) * 1000.0 / 10.0
@@ -41,7 +48,9 @@ def run_smoke_test(registry: CharacterRegistry) -> int:
 
     # Ensure standard 80x24 pane renders well under 20ms per frame.
     avg_80x24 = max(ms for lbl, ms in timings if lbl.startswith("80x24"))
+    avg_160x50 = max(ms for lbl, ms in timings if lbl.startswith("160x50"))
     assert avg_80x24 < 20.0, f"80x24 frame time exceeded 20ms: {avg_80x24:.2f}ms"
+    assert avg_160x50 < 25.0, f"160x50 frame time exceeded 25ms: {avg_160x50:.2f}ms"
     print("Smoke test OK.")
     return 0
 

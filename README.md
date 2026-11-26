@@ -7,17 +7,18 @@ Launch it in an unused terminal pane, pick one or multiple animated anime charac
 ## Features
 
 - **Full-Bleed 24-bit Rendering:** Uses TrueColor Unicode half-blocks (`▀`) with synchronized output (`\x1b[?2026h`/`l`), alternate screen buffer, and `SIGWINCH` live resize so every pixel of the terminal is painted with zero margins or flicker.
-- **Interactive Multi-Select Picker:** Browse all built-in and custom characters, toggle as many as you want with `Space`, and watch a **live animated preview** before launching.
+- **Interactive Multi-Select Picker:** Browse all built-in and custom characters, toggle as many as you want with `Space`, and watch a **live animated preview** cycling through poses before launching.
+- **Expressive Actions & World-Space VFX:** Characters don't just walk—they **jump** with squash-and-stretch physics, **dash** with tinted afterimages, **dance** to floating notes, **wave**, **nap** with floating `Zzz`, launch **signature moves** (iaijutsu lightning slashes, levitating star spells, holographic DJ decks, thruster beams, shrine fan dances), and trigger **paired social interactions** (greet, cheer jump, duet dance, playful tag).
 - **Two Full-Screen Layout Modes:**
-  - **Stage Mode:** All selected characters roam together across one shared animated anime backdrop, auto-scaled to fill the pane and exchanging cute pixel emotes (`♥`, `♪`, `✦`) when they cross paths.
-  - **Grid Mode:** Automatically tiles 100% of the terminal into an edge-to-edge split mosaic so every selected character gets its own full-bleed panel.
+  - **Stage Mode:** All selected characters share one animated anime backdrop, auto-scaled to fill the pane with dynamic ground shadows, afterimages, and foreground/background particle VFX.
+  - **Grid Mode:** Automatically tiles 100% of the terminal into an edge-to-edge split mosaic so every selected character owns an animated full-bleed panel.
 - **6 Built-In Animated Anime Characters:**
-  - `kitsune` — **Sakura Kitsune**: Shrine fox maiden with twitching ears, wagging tail, and orbiting spirit orbs
-  - `neko` — **Neko Hacker**: Cyberpunk catgirl with glowing headphones, bobbing beat, and holographic glyphs
-  - `ronin` — **Storm Ronin**: Lightning katana swordsman with a flowing multi-segment crimson scarf
-  - `witch` — **Starlight Witch**: Floating magical girl casting twinkling pastel stars
-  - `mecha` — **Chibi Mecha**: Armored guardian with scanning emerald visor and flickering thrusters
-  - `slime` — **Slime & Kodama**: Bouncy isekai slime paired with a floating forest spirit
+  - `kitsune` — **Sakura Kitsune**: Shrine fox maiden with twitching ears, wagging tail, foxfire & fan dance
+  - `neko` — **Neko Hacker**: Cyberpunk catgirl DJing with holographic decks, neon EQ bars & beats
+  - `ronin` — **Storm Ronin**: Lightning iaijutsu swordsman with a streaming crimson scarf & slash arcs
+  - `witch` — **Starlight Witch**: Levitating magical girl casting glowing magic circles & starfall
+  - `mecha` — **Chibi Mecha**: Jet-boosting guardian with scanning visor beam & energy barrier
+  - `slime` — **Slime & Kodama**: Squishy bouncing isekai slime paired with a playful forest spirit
 - **5 Animated Backdrops:** `sakura` (*Sakura Twilight*), `cyber` (*Cyber Rain*), `rooftop` (*Starry Rooftop*), `beach` (*Sunset Beach*), `shrine` (*Shrine Dawn*).
 - **Bring Your Own Anime Clips (`anime-import`):** Import `.gif`, `.webp`, `.mp4`, `.mov`, or `.webm` files (with optional `--chroma-key`) into your character library.
 
@@ -88,7 +89,9 @@ Custom characters are stored in `~/.config/anime-stage/custom/` (overridable via
 | `p` | Re-open character picker |
 | `l` | Toggle Stage vs. Grid layout |
 | `b` | Cycle animated backdrop |
-| `Space` | Trigger special animation burst |
+| `Space` | Trigger ultimate special burst |
+| `d` | Group dance party |
+| `n` | Trigger next dynamic action for everyone |
 | `r` | Randomize active characters |
 | `+` / `-` | Adjust animation speed |
 | `?` | Toggle corner keybind overlay |

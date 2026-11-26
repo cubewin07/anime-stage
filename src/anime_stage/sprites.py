@@ -641,10 +641,17 @@ def _draw_slime(
         c.rect(int(kx + 1), int(ky), 2, 1, OUTLINE)
         return c.buf
 
-    bounce_spd = 7.0 if action in ("dance", "signature", "special") else (5.2 if action == "walk" else 3.4)
+    bounce_spd = (
+        9.0
+        if action == "dash"
+        else (7.0 if action in ("dance", "signature", "special") else (5.2 if action == "walk" else 3.4))
+    )
     bounce_phase = abs(math.sin(t * bounce_spd))
     jump_y = bounce_phase * (11.0 if action in ("dance", "signature", "special") else 7.5)
     squash = 1.0 - bounce_phase * 0.16 if bounce_phase < 0.25 else 1.0 + bounce_phase * 0.12
+    if action == "dash":
+        cx += facing * 4.0
+        squash = 0.78
 
     sy = 55.0 - jump_y
     rx = 14.2 / squash
@@ -654,6 +661,9 @@ def _draw_slime(
     slime_hi: RGBA = (196, 248, 255, 245)
     c.ellipse(cx, sy, rx, ry, slime_col, OUTLINE)
     c.ellipse(cx - 4.0, sy - ry * 0.35, rx * 0.35, ry * 0.24, slime_hi)
+    if action == "dash":
+        c.line(int(cx - facing * 18), int(sy - 2), int(cx - facing * 11), int(sy - 2), slime_hi, thickness=1)
+        c.line(int(cx - facing * 16), int(sy + 2), int(cx - facing * 10), int(sy + 2), slime_col, thickness=1)
 
     eye_shift = facing * 1.4
     blink = ((t * 0.9) % 3.5) > 3.42

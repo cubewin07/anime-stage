@@ -13,9 +13,12 @@ from anime_stage.characters import (
     update_agent_interactions,
 )
 from anime_stage.layouts import render_grid_frame, render_stage_frame
+from anime_stage.particles import ParticleSystem
 from anime_stage.picker import run_picker
 from anime_stage.scenes import SCENE_ORDER, SCENES
 from anime_stage.terminal import HalfBlockRenderer, Overlay, TerminalSession, get_size, read_key
+
+_NEXT_ACTION_CYCLE = ("signature", "jump", "dash", "dance", "wave", "sleep")
 
 
 def _help_overlays(
@@ -34,7 +37,8 @@ def _help_overlays(
         f" Anime Stage [{mode.upper()} · {SCENES[scene_id].name} · {speed:.1f}x] ",
         f" Active: {names} ",
         " p: Picker  l: Stage/Grid  b: Backdrop  Space: Burst ",
-        " r: Random  +/-: Speed     ?: Hide Help  q/Esc: Quit  ",
+        " d: Dance   n: Next Action r: Random    +/-: Speed   ",
+        " ?: Hide Help                          q/Esc: Quit  ",
     ]
     width = min(cols - 2, max(len(line) for line in lines))
     overlays: List[Overlay] = []
@@ -43,6 +47,14 @@ def _help_overlays(
             break
         overlays.append((r_idx + 1, 2, line[:width].ljust(width), (242, 244, 255), (24, 20, 44)))
     return overlays
+
+
+def _make_grid_state(
+    specs: List[CharacterSpec], rng: random.Random
+) -> tuple[List[CharacterAgent], List[ParticleSystem]]:
+    panel_agents = CharacterAgent.create_group(specs, rng=rng, confined=True)
+    panel_particles = [ParticleSystem(max_particles=48, seed=100 + i) for i in range(len(specs))]
+    return panel_agents, panel_particles
 
 
 def run_stage(
@@ -86,10 +98,13 @@ def run_stage(
         if not specs:
             specs = registry.all()[:1]
         agents = CharacterAgent.create_group(specs, rng=rng)
+        stage_particles = ParticleSystem(max_particles=140)
+        panel_agents, panel_particles = _make_grid_state(specs, rng)
 
         speed = 1.0
         show_help = False
         grid_special_timer = 0.0
+        next_action_idx = 0
         sim_time = 0.0
         last_tick = time.monotonic()
         renderer.invalidate()
@@ -108,12 +123,25 @@ def run_stage(
             px_w, px_h = cols, rows * 2
 
             if current_mode == "stage":
-                update_agent_interactions(agents, dt, rng)
-                frame = render_stage_frame(agents, current_scene, px_w, px_h, sim_time)
+                update_agent_interactions(agents, dt, rng, particles=stage_particles)
+                stage_particles.step(dt)
+                frame = render_stage_frame(
+                    agents, current_scene, px_w, px_h, sim_time, particles=stage_particles
+                )
             else:
                 grid_special_timer = max(0.0, grid_special_timer - dt)
+                for pa, pp in zip(panel_agents, panel_particles):
+                    pa.step(dt, rng, particles=pp, min_x=0.28, max_x=0.72)
+                    pp.step(dt)
                 frame = render_grid_frame(
-                    specs, current_scene, px_w, px_h, sim_time, special_timer=grid_special_timer
+                    specs,
+                    current_scene,
+                    px_w,
+                    px_h,
+                    sim_time,
+                    special_timer=grid_special_timer,
+                    panel_agents=panel_agents,
+                    panel_particles=panel_particles,
                 )
 
             overlays = (
@@ -144,6 +172,8 @@ def run_stage(
                     return 0
                 specs = registry.resolve_selection(picked.selected_ids) or registry.all()[:1]
                 agents = CharacterAgent.create_group(specs, rng=rng)
+                stage_particles.clear()
+                panel_agents, panel_particles = _make_grid_state(specs, rng)
                 current_mode = picked.mode
                 current_scene = picked.scene_id
                 last_tick = time.monotonic()
@@ -156,13 +186,33 @@ def run_stage(
                 current_scene = SCENE_ORDER[(idx + 1) % len(SCENE_ORDER)]
             elif key == "SPACE":
                 for agent in agents:
-                    agent.trigger_special(1.6)
+                    agent.trigger_special(1.6, particles=stage_particles)
+                for pa, pp in zip(panel_agents, panel_particles):
+                    pa.trigger_special(1.6, particles=pp)
                 grid_special_timer = 1.6
+            elif key == "d":
+                for agent in agents:
+                    agent.set_action("dance", duration=3.5, rng=rng, particles=stage_particles)
+                    agent.emote = "note"
+                    agent.emote_timer = 1.6
+                for pa, pp in zip(panel_agents, panel_particles):
+                    pa.set_action("dance", duration=3.5, rng=rng, particles=pp)
+                    pa.emote = "note"
+                    pa.emote_timer = 1.6
+            elif key == "n":
+                act = _NEXT_ACTION_CYCLE[next_action_idx % len(_NEXT_ACTION_CYCLE)]
+                next_action_idx += 1
+                for agent in agents:
+                    agent.set_action(act, duration=2.4, rng=rng, particles=stage_particles)
+                for pa, pp in zip(panel_agents, panel_particles):
+                    pa.set_action(act, duration=2.4, rng=rng, particles=pp)
             elif key == "r":
                 pool = registry.all()
                 k = rng.randint(1, min(4, len(pool)))
                 specs = rng.sample(pool, k=k)
                 agents = CharacterAgent.create_group(specs, rng=rng)
+                stage_particles.clear()
+                panel_agents, panel_particles = _make_grid_state(specs, rng)
                 renderer.invalidate()
             elif key in ("+", "="):
                 speed = min(2.5, round(speed + 0.25, 2))
