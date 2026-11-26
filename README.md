@@ -1,25 +1,26 @@
 # anime-stage
 
-Full-screen 24-bit TrueColor animated anime characters designed for spare terminal panels (such as **Herdr** panes).
+Full-screen 16-bit retro pixel-art animated anime characters designed for spare terminal panels (such as **Herdr** panes).
 
-Launch it in an unused terminal pane, pick one or multiple animated anime characters from an interactive multi-select picker with a live preview, and let them take over 100% of the terminal window edge-to-edge.
+Launch it in an unused terminal pane, pick one or multiple retro pixel-art anime characters from an interactive multi-select picker with a live preview, and let them take over 100% of the terminal window edge-to-edge.
 
 ## Features
 
-- **HD Kitty Graphics + TrueColor Half-Block Fallback:** Automatically uses **HD Kitty Graphics Protocol** in **Herdr**, **Ghostty**, **Kitty**, and **WezTerm** (`--renderer auto`) for crisp, studio-quality cel-shaded anime characters at ~520px resolution, with a zero-dependency 24-bit Unicode half-block (`▀`) fallback everywhere else (toggle live anytime with `g`).
+- **16-Bit Retro Pixel-Art Engine:** Hand-crafted `32×32` SNES/GBA-style animated anime sprites, Bayer-dithered pixel backdrops, crisp pixel VFX, and exact integer nearest-neighbor scaling (zero mixels, zero blurry smoothing).
+- **Retro Kitty Pixel Grid + TrueColor Half-Block Fallback:** Automatically uses **Kitty Graphics Protocol** in **Herdr**, **Ghostty**, **Kitty**, and **WezTerm** (`--renderer auto`), rendering on a unified `192px` virtual pixel grid upscaled `3× NEAREST` (with optional CRT scanlines via `c` / `--scanlines`), or fall back to crisp 24-bit Unicode half-blocks (`▀`) everywhere else (`g` to toggle live).
 - **Interactive Multi-Select Picker:** Browse all built-in and custom characters, toggle as many as you want with `Space`, and watch a **live animated preview** cycling through poses before launching.
-- **Expressive Actions & World-Space VFX:** Characters don't just walk—they **jump** with squash-and-stretch physics, **dash** with tinted afterimages, **dance** to floating notes, **wave**, **nap** with floating `Zzz`, launch **signature moves** (iaijutsu lightning slashes, levitating star spells, holographic DJ decks, thruster beams, shrine fan dances), and trigger **paired social interactions** (greet, cheer jump, duet dance, playful tag).
+- **Expressive Multi-Frame Poses & World-Space VFX:** True frame-by-frame pixel sprite animation across 9 actions—**walk cycles**, **jumps** with squash-and-stretch physics, **dashes** with tinted afterimages, **rhythm dances**, **waves**, **naps** with floating `Zzz`, **signature moves** (foxfire, neon DJ decks, lightning katana slashes, star runes, plasma beam sabers, royal slime crown sparkles), and **paired social interactions**.
 - **Two Full-Screen Layout Modes:**
-  - **Stage Mode:** All selected characters share one animated anime backdrop, auto-scaled to fill the pane with dynamic ground shadows, afterimages, and foreground/background particle VFX.
+  - **Stage Mode:** All selected characters share one Bayer-dithered animated pixel backdrop with subtle pixel contact shadows, afterimages, and world VFX.
   - **Grid Mode:** Automatically tiles 100% of the terminal into an edge-to-edge split mosaic so every selected character owns an animated full-bleed panel.
-- **6 Built-In Animated Anime Characters:**
-  - `kitsune` — **Sakura Kitsune**: Shrine fox maiden with twitching ears, wagging tail, foxfire & fan dance
-  - `neko` — **Neko Hacker**: Cyberpunk catgirl DJing with holographic decks, neon EQ bars & beats
-  - `ronin` — **Storm Ronin**: Lightning iaijutsu swordsman with a streaming crimson scarf & slash arcs
-  - `witch` — **Starlight Witch**: Levitating magical girl casting glowing magic circles & starfall
-  - `mecha` — **Chibi Mecha**: Jet-boosting guardian with scanning visor beam & energy barrier
-  - `slime` — **Slime & Kodama**: Squishy bouncing isekai slime paired with a playful forest spirit
-- **5 Animated Backdrops:** `sakura` (*Sakura Twilight*), `cyber` (*Cyber Rain*), `rooftop` (*Starry Rooftop*), `beach` (*Sunset Beach*), `shrine` (*Shrine Dawn*).
+- **6 Hand-Crafted 32×32 Pixel Characters:**
+  - `kitsune` — **Sakura Kitsune**: Shrine maiden with twitching fox ears, swaying tail & glowing foxfire
+  - `neko` — **Neko Hacker**: Cyberpunk twin-tail DJ with holographic decks, neon EQ bars & beats
+  - `ronin` — **Storm Ronin**: Lightning iaijutsu swordsman with a billowing crimson scarf & cyan katana arc
+  - `witch` — **Starlight Witch**: Pointed-hat magical girl with lavender locks, star staff & golden runes
+  - `mecha` — **Chibi Mecha**: Classic super-robot with golden V-fin, jet boosters & emerald beam saber
+  - `slime` — **King Slime**: Classic RPG crystal-blue slime crowned with jeweled gold & sparkling bounce
+- **5 Bayer-Dithered Backdrops:** `sakura` (*Sakura Twilight*), `cyber` (*Cyber Rain*), `rooftop` (*Starry Rooftop*), `beach` (*Sunset Beach*), `shrine` (*Shrine Dawn*).
 - **Bring Your Own Anime Clips (`anime-import`):** Import `.gif`, `.webp`, `.mp4`, `.mov`, or `.webm` files (with optional `--chroma-key`) into your character library.
 
 ## Quick Install
@@ -41,8 +42,8 @@ anime-stage
 Or launch directly from the command line:
 
 ```bash
-# Pick specific characters in Stage mode
-anime-stage --chars kitsune,ronin,neko --mode stage --scene sakura
+# Pick specific characters in Stage mode with optional CRT scanlines
+anime-stage --chars kitsune,ronin,neko --mode stage --scene sakura --scanlines
 
 # Tile all 6 characters edge-to-edge in Grid mode
 anime-stage --all --mode grid
@@ -92,7 +93,8 @@ Custom characters are stored in `~/.config/anime-stage/custom/` (overridable via
 | `Space` | Trigger ultimate special burst |
 | `d` | Group dance party |
 | `n` | Trigger next dynamic action for everyone |
-| `g` | Toggle HD Kitty Graphics vs. Half-Block renderer |
+| `g` | Toggle Retro Kitty Pixel vs. Half-Block renderer |
+| `c` | Toggle retro CRT scanlines (Kitty mode) |
 | `r` | Randomize active characters |
 | `+` / `-` | Adjust animation speed |
 | `?` | Toggle corner keybind overlay |
@@ -102,6 +104,6 @@ Custom characters are stored in `~/.config/anime-stage/custom/` (overridable via
 
 ```bash
 uv sync --dev
-uv run pytest
+uv run pytest -v
 uv run anime-stage --smoke-test
 ```

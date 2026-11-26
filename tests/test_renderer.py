@@ -33,10 +33,13 @@ def test_half_block_renderer_sizes_and_diffing() -> None:
         assert "▀" in ansi2
 
 
-def test_kitty_renderer_encodes_png_chunks_and_overlays() -> None:
-    renderer = KittyGraphicsRenderer(max_dim=320)
+def test_kitty_renderer_encodes_png_chunks_overlays_and_scanlines() -> None:
+    import io
+    from PIL import Image
+
+    renderer = KittyGraphicsRenderer(retro_max_dim=192, pixel_scale=3, crt_scanlines=False)
     px_w, px_h = renderer.preferred_canvas_size(100, 35)
-    assert max(px_w, px_h) == 320
+    assert max(px_w, px_h) == 192
     assert px_w % 2 == 0 and px_h % 2 == 0
 
     frame = render_scene("sakura", px_h, px_w, 0.2)
@@ -51,13 +54,21 @@ def test_kitty_renderer_encodes_png_chunks_and_overlays() -> None:
     ansi_cleared = renderer.render_to_ansi(frame, overlays=None, cols=100, rows=35)
     assert "\x1b[2;1H\x1b[0m\x1b[2K" in ansi_cleared
 
-    # Verify PNG header inside the transmitted Kitty payload.
-    first_start = ansi.index(";iVBOR") if ";iVBOR" in ansi else ansi.index("m=1;") + 4
-    snippet = ansi[first_start : first_start + 16]
-    if ";" in snippet:
-        snippet = snippet.split(";", 1)[1]
-    raw = base64.b64decode(snippet[:12])
+    # Decode reassembled base64 PNG chunks and verify exact 3x NEAREST dimensions.
+    chunks = []
+    for part in ansi_cleared.split("\x1b_G")[1:]:
+        payload = part.split("\x1b\\", 1)[0]
+        if ";" in payload:
+            chunks.append(payload.split(";", 1)[1])
+    raw = base64.b64decode("".join(chunks))
     assert raw.startswith(b"\x89PNG\r\n\x1a\n")
+    with Image.open(io.BytesIO(raw)) as decoded:
+        assert decoded.size == (px_w * 3, px_h * 3)
+
+    # Enabling CRT scanlines should darken every 3rd upscaled row cleanly.
+    renderer.crt_scanlines = True
+    ansi_crt = renderer.render_to_ansi(frame, cols=100, rows=35)
+    assert ansi_crt != ansi_cleared
 
 
 def test_detect_renderer_mode_for_herdr(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,4 +1,4 @@
-"""Tests for expressive 64x72 poses, jump/dash physics, ParticleSystem, and social interactions."""
+"""Tests for 32x32 retro pixel-art sprites, jump/dash physics, ParticleSystem, and social interactions."""
 
 from __future__ import annotations
 
@@ -12,25 +12,47 @@ from anime_stage.characters import (
     update_agent_interactions,
 )
 from anime_stage.particles import ParticleSystem
-from anime_stage.sprites import ACTIONS, has_hd_asset, render_builtin_sprite
+from anime_stage.pixel_sprites import ACTIONS, SPRITE_H, SPRITE_W, render_pixel_character
+from anime_stage.sprites import BASE_H, BASE_W, render_builtin_sprite
 
 
-def test_all_builtin_characters_have_bundled_hd_assets() -> None:
+def test_all_builtin_characters_render_crisp_32x32_pixel_sprites() -> None:
+    assert (BASE_W, BASE_H) == (SPRITE_W, SPRITE_H) == (32, 32)
     for spec in BUILTIN_SPECS:
-        assert has_hd_asset(spec.id), f"Missing bundled HD PNG asset for {spec.id}"
+        native = render_pixel_character(spec.id, t=0.1, action="idle")
+        assert native.shape == (32, 32, 4) and native.dtype == np.uint8
+        assert np.any(native[:, :, 3] > 0), f"{spec.id} rendered empty sprite"
+        # Crisp dark retro pixel outline present on every built-in sprite.
+        dark_outline = (
+            (native[:, :, 0] <= 26)
+            & (native[:, :, 1] <= 26)
+            & (native[:, :, 2] <= 58)
+            & (native[:, :, 3] == 255)
+        )
+        assert int(np.sum(dark_outline)) >= 20, f"{spec.id} missing crisp pixel outline"
 
 
-def test_all_nine_actions_produce_distinct_sprites() -> None:
+def test_multiframe_animation_and_all_nine_actions() -> None:
     for spec in BUILTIN_SPECS:
-        idle = render_builtin_sprite(spec.id, target_h=72, t=0.4, action="idle")
+        idle = render_builtin_sprite(spec.id, target_h=64, t=0.1, action="idle")
+        assert idle.shape == (64, 64, 4)
         for action in ACTIONS:
-            spr = render_builtin_sprite(spec.id, target_h=72, t=0.4, action=action)
+            spr = render_builtin_sprite(spec.id, target_h=64, t=0.1, action=action)
             assert spr.ndim == 3 and spr.shape[2] == 4 and spr.dtype == np.uint8
             assert np.any(spr[:, :, 3] > 0), f"{spec.id} action={action} produced empty sprite"
+
         for distinct_action in ("signature", "dance", "sleep", "dash"):
-            other = render_builtin_sprite(spec.id, target_h=72, t=0.4, action=distinct_action)
+            other = render_builtin_sprite(spec.id, target_h=64, t=0.1, action=distinct_action)
             assert not np.array_equal(idle, other), (
                 f"{spec.id} action={distinct_action} looked identical to idle"
+            )
+
+        # True multi-frame animation across time t for active actions.
+        for anim_act in ("walk", "dance", "signature"):
+            f_a = render_pixel_character(spec.id, t=0.0, action=anim_act)
+            f_b = render_pixel_character(spec.id, t=0.16, action=anim_act)
+            assert not np.array_equal(f_a, f_b), (
+                f"{spec.id} action={anim_act} did not animate between frames"
             )
 
 
