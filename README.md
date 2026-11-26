@@ -6,7 +6,7 @@ Launch it in an unused terminal pane, pick one or multiple animated anime charac
 
 ## Features
 
-- **Full-Bleed 24-bit Rendering:** Uses TrueColor Unicode half-blocks (`▀`) with synchronized output (`\x1b[?2026h`/`l`), alternate screen buffer, and `SIGWINCH` live resize so every pixel of the terminal is painted with zero margins or flicker.
+- **HD Kitty Graphics + TrueColor Half-Block Fallback:** Automatically uses **HD Kitty Graphics Protocol** in **Herdr**, **Ghostty**, **Kitty**, and **WezTerm** (`--renderer auto`) for crisp, studio-quality cel-shaded anime characters at ~520px resolution, with a zero-dependency 24-bit Unicode half-block (`▀`) fallback everywhere else (toggle live anytime with `g`).
 - **Interactive Multi-Select Picker:** Browse all built-in and custom characters, toggle as many as you want with `Space`, and watch a **live animated preview** cycling through poses before launching.
 - **Expressive Actions & World-Space VFX:** Characters don't just walk—they **jump** with squash-and-stretch physics, **dash** with tinted afterimages, **dance** to floating notes, **wave**, **nap** with floating `Zzz`, launch **signature moves** (iaijutsu lightning slashes, levitating star spells, holographic DJ decks, thruster beams, shrine fan dances), and trigger **paired social interactions** (greet, cheer jump, duet dance, playful tag).
 - **Two Full-Screen Layout Modes:**
@@ -92,6 +92,7 @@ Custom characters are stored in `~/.config/anime-stage/custom/` (overridable via
 | `Space` | Trigger ultimate special burst |
 | `d` | Group dance party |
 | `n` | Trigger next dynamic action for everyone |
+| `g` | Toggle HD Kitty Graphics vs. Half-Block renderer |
 | `r` | Randomize active characters |
 | `+` / `-` | Adjust animation speed |
 | `?` | Toggle corner keybind overlay |

@@ -30,6 +30,7 @@ ACTIONS: Tuple[str, ...] = (
 _ACTION_POSE_SET = {"signature", "special", "dash", "jump"}
 _ASSETS_DIR = Path(__file__).resolve().parent / "assets" / "sprites"
 _ASSET_CACHE: Dict[Tuple[str, str], Optional[Image.Image]] = {}
+_AURA_ASSET_CACHE: Dict[Tuple[str, str], Optional[Image.Image]] = {}
 
 _AURA_COLORS: Dict[str, RGB] = {
     "kitsune": (255, 148, 206),
@@ -109,8 +110,24 @@ def _apply_rim_aura(img: Image.Image, aura_rgb: RGB) -> Image.Image:
     return out
 
 
+def _load_aura_sprite(char_id: str, pose: str) -> Optional[Image.Image]:
+    """Return cached pre-baked rim-glow variant of the HD sprite (0ms per-frame cost)."""
+    key = (char_id, pose)
+    if key in _AURA_ASSET_CACHE:
+        return _AURA_ASSET_CACHE[key]
+    base = _load_asset_sprite(char_id, pose)
+    if base is None:
+        _AURA_ASSET_CACHE[key] = None
+        return None
+    aura_rgb = _AURA_COLORS.get(char_id, (160, 225, 255))
+    baked = _apply_rim_aura(base, aura_rgb)
+    _AURA_ASSET_CACHE[key] = baked
+    return baked
+
+
 def _render_hd_asset(
     char_id: str,
+    pose: str,
     base_img: Image.Image,
     target_h: int,
     t: float,
@@ -128,22 +145,19 @@ def _render_hd_asset(
     scaled_h = max(12, int(round(target_h * total_sy)))
     scaled_w = max(10, int(round(scaled_h * (base_img.width / max(1, base_img.height)) * (total_sx / total_sy))))
 
-    work = base_img
+    work = (_load_aura_sprite(char_id, pose) or base_img) if (show_aura and scaled_h >= 28) else base_img
     if facing < 0:
         work = work.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
 
     resized = work.resize((scaled_w, scaled_h), Image.Resampling.BILINEAR)
 
     if abs(tilt_deg) > 0.5:
-        # Pad slightly before rotation so limbs/hats never clip at corners.
         pad = max(4, int(round(max(scaled_w, scaled_h) * 0.16)))
         padded = Image.new("RGBA", (scaled_w + pad * 2, scaled_h + pad * 2), (0, 0, 0, 0))
         padded.paste(resized, (pad, pad))
-        resized = padded.rotate(tilt_deg, resample=Image.Resampling.BICUBIC, expand=False)
-
-    if show_aura and max(resized.size) >= 28:
-        aura_rgb = _AURA_COLORS.get(char_id, (160, 225, 255))
-        resized = _apply_rim_aura(resized, aura_rgb)
+        rotated = padded.rotate(tilt_deg, resample=Image.Resampling.BILINEAR, expand=False)
+        bbox = rotated.getbbox()
+        resized = rotated.crop(bbox) if bbox else rotated
 
     return np.asarray(resized, dtype=np.uint8)
 
@@ -209,6 +223,7 @@ def render_builtin_sprite(
     if asset is not None:
         return _render_hd_asset(
             char_id=char_id,
+            pose=pose,
             base_img=asset,
             target_h=max(12, int(target_h)),
             t=t,

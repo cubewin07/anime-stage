@@ -372,6 +372,7 @@ class ParticleSystem:
             return
         h, w, _ = canvas_rgb.shape
         scale_unit = max(1.0, min(w, h) * 0.035)
+        u = max(1, int(round(min(w, h) / 85.0)))
 
         for p in self.particles:
             is_bg = p.kind in BG_KINDS
@@ -386,48 +387,58 @@ class ParticleSystem:
             if p.kind in ("ring", "magic_circle"):
                 rad_x = max(2, int(round((0.35 + prog * 1.4) * scale_unit * p.size)))
                 rad_y = max(1, int(round(rad_x * (0.38 if p.kind == "magic_circle" else 0.72))))
-                pts = 18 if p.kind == "magic_circle" else 14
+                pts = 20 if p.kind == "magic_circle" else 16
                 for i in range(pts):
                     a = i * (2.0 * math.pi / pts) + prog * 3.0
                     rx = px + int(round(math.cos(a) * rad_x))
                     ry = py + int(round(math.sin(a) * rad_y))
-                    _blend_px(canvas_rgb, rx, ry, p.color, alpha * 0.9)
+                    for dy in range(u):
+                        for dx in range(u):
+                            _blend_px(canvas_rgb, rx + dx, ry + dy, p.color, alpha * 0.9)
                     if p.kind == "magic_circle" and i % 3 == 0:
-                        _blend_px(canvas_rgb, rx, ry - 1, (255, 245, 180), alpha * 0.75)
+                        _blend_px(canvas_rgb, rx, ry - u, (255, 245, 180), alpha * 0.8)
             elif p.kind == "eq_bar":
                 bar_h = max(2, int(round((1.0 - prog * 0.6) * scale_unit * 0.9 * p.size)))
+                bar_w = max(2, u + 1)
                 for dy in range(bar_h):
-                    _blend_px(canvas_rgb, px, py - dy, p.color, alpha * 0.85)
-                    if px + 1 < w:
-                        _blend_px(canvas_rgb, px + 1, py - dy, p.color, alpha * 0.65)
+                    for dx in range(bar_w):
+                        _blend_px(canvas_rgb, px + dx, py - dy, p.color, alpha * 0.85)
             elif p.kind == "slash":
                 span = max(4, int(round(scale_unit * 2.2 * p.size)))
                 dx = int(round(math.cos(p.angle) * span))
                 dy = int(round(math.sin(p.angle) * span * 0.65))
-                _draw_line_alpha(canvas_rgb, px - dx, py - dy, px + dx, py + dy, p.color, alpha, thickness=2)
-                _draw_line_alpha(canvas_rgb, px - dx // 2, py - dy // 2, px + dx // 2, py + dy // 2, (255, 255, 255), alpha, thickness=1)
+                _draw_line_alpha(canvas_rgb, px - dx, py - dy, px + dx, py + dy, p.color, alpha, thickness=max(2, u + 1))
+                _draw_line_alpha(canvas_rgb, px - dx // 2, py - dy // 2, px + dx // 2, py + dy // 2, (255, 255, 255), alpha, thickness=max(1, u))
             elif p.kind == "spark":
-                _blend_px(canvas_rgb, px, py, (255, 255, 255), alpha)
-                for ox, oy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-                    _blend_px(canvas_rgb, px + ox, py + oy, p.color, alpha * 0.8)
+                for dy in range(u):
+                    for dx in range(u):
+                        _blend_px(canvas_rgb, px + dx, py + dy, (255, 255, 255), alpha)
+                arm = max(1, u)
+                for ox, oy in ((-arm, 0), (arm, 0), (0, -arm), (0, arm)):
+                    _blend_px(canvas_rgb, px + ox, py + oy, p.color, alpha * 0.85)
             elif p.kind == "note":
-                _blend_px(canvas_rgb, px, py, p.color, alpha)
-                _blend_px(canvas_rgb, px + 1, py, p.color, alpha)
-                _blend_px(canvas_rgb, px + 1, py - 1, p.color, alpha)
-                _blend_px(canvas_rgb, px + 1, py - 2, p.color, alpha)
-                _blend_px(canvas_rgb, px + 2, py - 2, p.color, alpha * 0.85)
+                for dy in range(u):
+                    for dx in range(u + 1):
+                        _blend_px(canvas_rgb, px + dx, py + dy, p.color, alpha)
+                for s in range(1, 3 * u + 1):
+                    _blend_px(canvas_rgb, px + u, py - s, p.color, alpha)
+                for fx in range(u, 2 * u + 1):
+                    _blend_px(canvas_rgb, px + fx, py - 3 * u, p.color, alpha * 0.9)
             elif p.kind == "zzz":
-                # Tiny 3x3 pixel 'Z' floating upward.
-                for ox in (0, 1, 2):
-                    _blend_px(canvas_rgb, px + ox, py - 2, p.color, alpha)
-                    _blend_px(canvas_rgb, px + ox, py, p.color, alpha)
-                _blend_px(canvas_rgb, px + 1, py - 1, p.color, alpha)
+                for ox in (0, u, 2 * u):
+                    for dy in range(u):
+                        for dx in range(u):
+                            _blend_px(canvas_rgb, px + ox + dx, py - 2 * u + dy, p.color, alpha)
+                            _blend_px(canvas_rgb, px + ox + dx, py + dy, p.color, alpha)
+                _blend_px(canvas_rgb, px + u, py - u, p.color, alpha)
             elif p.kind == "petal":
-                _blend_px(canvas_rgb, px, py, p.color, alpha)
-                _blend_px(canvas_rgb, px + 1, py, (255, 212, 234), alpha * 0.85)
+                for dy in range(max(1, u)):
+                    for dx in range(max(2, u + 1)):
+                        _blend_px(canvas_rgb, px + dx, py + dy, p.color, alpha)
             else:
-                # dot / dust
-                _blend_px(canvas_rgb, px, py, p.color, alpha)
-                if p.size >= 1.4:
-                    _blend_px(canvas_rgb, px + 1, py, p.color, alpha * 0.7)
-                    _blend_px(canvas_rgb, px, py + 1, p.color, alpha * 0.7)
+                rad = max(1, u)
+                for dy in range(rad):
+                    for dx in range(rad):
+                        _blend_px(canvas_rgb, px + dx, py + dy, p.color, alpha)
+                        if p.size >= 1.4:
+                            _blend_px(canvas_rgb, px + dx + 1, py + dy, p.color, alpha * 0.65)

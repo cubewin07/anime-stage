@@ -1,17 +1,33 @@
-"""Full-screen interactive multi-select TUI with live animated character preview."""
+"""Full-screen interactive multi-select TUI with live HD animated character preview."""
 
 from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import List, Optional, Set
+from typing import List, Optional, Protocol, Set
 
 import numpy as np
 
 from anime_stage.characters import CharacterRegistry, CharacterSpec
 from anime_stage.scenes import SCENE_ORDER, SCENES, render_scene
 from anime_stage.sprites import alpha_blit, cover_crop_resize
-from anime_stage.terminal import HalfBlockRenderer, Overlay, TerminalSession, get_size, read_key
+from anime_stage.terminal import Overlay, TerminalSession, get_size, read_key
+
+
+class RendererProtocol(Protocol):
+    mode_name: str
+
+    def preferred_canvas_size(self, cols: int, rows: int) -> tuple[int, int]: ...
+    def invalidate(self) -> None: ...
+    def present(
+        self,
+        frame: np.ndarray,
+        overlays: Optional[List[Overlay]] = None,
+        force_full: bool = False,
+        stream: Optional[object] = None,
+        cols: Optional[int] = None,
+        rows: Optional[int] = None,
+    ) -> None: ...
 
 
 @dataclass
@@ -26,6 +42,8 @@ class PickerResult:
 def _render_picker_canvas(
     cols: int,
     rows: int,
+    px_w: int,
+    px_h: int,
     specs: List[CharacterSpec],
     cursor: int,
     selected: Set[str],
@@ -33,23 +51,23 @@ def _render_picker_canvas(
     scene_id: str,
     t: float,
 ) -> tuple[np.ndarray, List[Overlay]]:
-    """Build the split-pane pixel background (live preview on right) and text overlays."""
-    px_h = rows * 2
-    px_w = cols
+    """Build pixel-aligned split-pane canvas (live preview on right) and text overlays."""
     canvas = np.zeros((px_h, px_w, 3), dtype=np.uint8)
 
-    # Split screen: left list panel (~52% width), right live animated preview (~48%).
-    split_col = max(28, min(px_w - 18, int(px_w * 0.54))) if px_w >= 54 else px_w
+    split_col = max(28, min(cols - 18, int(cols * 0.52))) if cols >= 54 else cols
+    split_px = int(round(split_col * px_w / max(1, cols)))
+    header_px = max(2, int(round(2 * px_h / max(1, rows))))
+    footer_px = max(2, int(round((rows - 1) * px_h / max(1, rows)))) if rows >= 4 else px_h
+
     left_bg = np.array([18, 16, 36], dtype=np.uint8)
     header_bg = np.array([34, 28, 66], dtype=np.uint8)
     footer_bg = np.array([26, 22, 50], dtype=np.uint8)
 
-    canvas[:, :split_col] = left_bg
-    canvas[:4, :split_col] = header_bg
+    canvas[:, :split_px] = left_bg
+    canvas[:header_px, :split_px] = header_bg
     if rows >= 4:
-        canvas[px_h - 4 : px_h, :] = footer_bg
+        canvas[footer_px:px_h, :] = footer_bg
 
-    # Highlight bar behind active cursor row in left panel.
     list_start_row = 3
     max_visible = max(1, rows - 7)
     scroll = max(0, min(cursor - max_visible + 1, max(0, len(specs) - max_visible)))
@@ -60,13 +78,14 @@ def _render_picker_canvas(
     for idx in range(scroll, min(len(specs), scroll + max_visible)):
         screen_row = list_start_row + (idx - scroll)
         if idx == cursor and screen_row < rows - 2:
-            y0, y1 = screen_row * 2, screen_row * 2 + 2
-            canvas[y0:y1, 1 : max(2, split_col - 1)] = np.array([62, 48, 108], dtype=np.uint8)
+            y0 = int(round(screen_row * px_h / max(1, rows)))
+            y1 = int(round((screen_row + 1) * px_h / max(1, rows)))
+            canvas[y0:y1, 1 : max(2, split_px - 1)] = np.array([62, 48, 108], dtype=np.uint8)
 
     # Right panel: live animated preview of the highlighted character!
-    if split_col < px_w and active_spec is not None:
-        prev_w = px_w - split_col
-        prev_h = max(4, px_h - 4)
+    if split_col < cols and active_spec is not None:
+        prev_w = max(8, px_w - split_px)
+        prev_h = max(8, footer_px)
         preview_scene = active_spec.default_scene if active_spec.kind == "builtin" else scene_id
         if active_spec.kind == "custom":
             raw = active_spec.sample_custom_frame(t)
@@ -74,9 +93,8 @@ def _render_picker_canvas(
         else:
             panel = render_scene(preview_scene, prev_h, prev_w, t)
             preview_actions = ("idle", "dance", "signature", "jump", "wave")
-            action_idx = int(t / 2.2) % len(preview_actions)
-            preview_action = preview_actions[action_idx]
-            sprite_h = max(12, int(round(prev_h * 0.72)))
+            preview_action = preview_actions[int(t / 2.2) % len(preview_actions)]
+            sprite_h = max(14, int(round(prev_h * 0.74)))
             sprite = active_spec.render_sprite(
                 target_h=sprite_h,
                 t=t,
@@ -95,8 +113,9 @@ def _render_picker_canvas(
             )
             alpha_blit(panel, sprite, (prev_w - sw) // 2, foot_y - jump_lift - sh)
 
-        canvas[:prev_h, split_col:] = panel
-        canvas[:prev_h, split_col] = np.array([92, 74, 152], dtype=np.uint8)
+        canvas[:prev_h, split_px:] = panel
+        div_w = max(1, px_w // 260)
+        canvas[:prev_h, split_px : min(px_w, split_px + div_w)] = np.array([92, 74, 152], dtype=np.uint8)
 
     overlays: List[Overlay] = []
     title = " ✦ ANIME STAGE — PICK CHARACTERS ✦"
@@ -121,15 +140,14 @@ def _render_picker_canvas(
         bg = (62, 48, 108) if is_cur else (18, 16, 36)
         overlays.append((screen_row, 0, label[: max(4, split_col - 1)], fg, bg))
 
-    # Description of focused character just above the footer.
     if active_spec is not None and rows >= 7:
         desc_row = rows - 3
         desc = f" {active_spec.name}: {active_spec.tagline}"
         overlays.append((desc_row, 0, desc[: max(4, split_col - 1)], (205, 196, 232), (18, 16, 36)))
 
-    if split_col < px_w and active_spec is not None:
+    if split_col < cols and active_spec is not None:
         badge = f" LIVE PREVIEW: {active_spec.name} "
-        overlays.append((0, split_col + 1, badge[: max(1, px_w - split_col - 2)], (255, 238, 184), (24, 20, 44)))
+        overlays.append((0, split_col + 1, badge[: max(1, cols - split_col - 2)], (255, 238, 184), (24, 20, 44)))
 
     footer = " ↑↓/jk Move · Space Toggle · a All · c Clear · m Mode · b Scene · Enter Launch · q Quit"
     if rows >= 2:
@@ -140,7 +158,7 @@ def _render_picker_canvas(
 
 def run_picker(
     session: TerminalSession,
-    renderer: HalfBlockRenderer,
+    renderer: RendererProtocol,
     registry: CharacterRegistry,
     initial_selected: Optional[List[str]] = None,
     initial_mode: str = "stage",
@@ -152,7 +170,7 @@ def run_picker(
     if not specs:
         return None
 
-    selected: Set[str] = set(initial_selected or ["kitsune", "neko", "ronin"])
+    selected: Set[str] = set(initial_selected or ["kitsune", "ronin", "slime"])
     selected &= {s.id for s in specs}
     cursor = 0
     mode = initial_mode if initial_mode in ("stage", "grid") else "stage"
@@ -166,11 +184,12 @@ def run_picker(
             renderer.invalidate()
 
         cols, rows = get_size()
+        px_w, px_h = renderer.preferred_canvas_size(cols, rows)
         t = time.monotonic() - start
         canvas, overlays = _render_picker_canvas(
-            cols, rows, specs, cursor, selected, mode, scene_id, t
+            cols, rows, px_w, px_h, specs, cursor, selected, mode, scene_id, t
         )
-        renderer.present(canvas, overlays=overlays)
+        renderer.present(canvas, overlays=overlays, cols=cols, rows=rows)
 
         key = read_key(timeout=0.045)
         if key is None:

@@ -13,24 +13,24 @@ from anime_stage.characters import CharacterAgent, CharacterRegistry, update_age
 from anime_stage.layouts import render_grid_frame, render_stage_frame
 from anime_stage.particles import ParticleSystem
 from anime_stage.scenes import SCENE_ORDER
-from anime_stage.terminal import HalfBlockRenderer
+from anime_stage.terminal import HalfBlockRenderer, KittyGraphicsRenderer
 
 
 def run_smoke_test(registry: CharacterRegistry) -> int:
-    """Render frames headlessly across Stage and Grid modes with VFX and verify performance."""
+    """Benchmark Half-Block and HD Kitty Graphics rendering with VFX & multi-action AI."""
     specs = registry.all()
     rng = random.Random(7)
     agents = CharacterAgent.create_group(specs[:4], rng=rng)
     particles = ParticleSystem(max_particles=140)
     for a in agents:
         a.trigger_special(1.6, particles=particles)
-    renderer = HalfBlockRenderer()
 
+    hb_renderer = HalfBlockRenderer()
     timings: list[tuple[str, float]] = []
     for label, cols, rows in [("80x24", 80, 24), ("160x50", 160, 50)]:
-        px_w, px_h = cols, rows * 2
+        px_w, px_h = hb_renderer.preferred_canvas_size(cols, rows)
         for mode in ("stage", "grid"):
-            renderer.invalidate()
+            hb_renderer.invalidate()
             t0 = time.perf_counter()
             for i in range(10):
                 t = i * 0.05
@@ -40,17 +40,37 @@ def run_smoke_test(registry: CharacterRegistry) -> int:
                     frame = render_stage_frame(agents, "sakura", px_w, px_h, t, particles=particles)
                 else:
                     frame = render_grid_frame(specs[:4], "cyber", px_w, px_h, t, special_timer=1.0)
-                ansi = renderer.render_to_ansi(frame)
+                ansi = hb_renderer.render_to_ansi(frame)
                 assert ansi.startswith("\x1b[?2026h") and ansi.endswith("\x1b[?2026l")
             avg_ms = (time.perf_counter() - t0) * 1000.0 / 10.0
             timings.append((f"{label}-{mode}", avg_ms))
-            print(f"[smoke] {label} {mode:5s}: {avg_ms:5.2f} ms/frame")
+            print(f"[smoke] halfblock {label} {mode:5s}: {avg_ms:5.2f} ms/frame")
 
-    # Ensure standard 80x24 pane renders well under 20ms per frame.
+    # Benchmark HD Kitty Graphics renderer (~520px wide canvas).
+    kitty_renderer = KittyGraphicsRenderer()
+    k_cols, k_rows = 100, 35
+    kx_w, kx_h = kitty_renderer.preferred_canvas_size(k_cols, k_rows)
+    for mode in ("stage", "grid"):
+        kitty_renderer.invalidate()
+        t0 = time.perf_counter()
+        for i in range(10):
+            t = i * 0.05
+            if mode == "stage":
+                update_agent_interactions(agents, 0.05, rng, particles=particles)
+                particles.step(0.05)
+                frame = render_stage_frame(agents, "sakura", kx_w, kx_h, t, particles=particles)
+            else:
+                frame = render_grid_frame(specs[:4], "cyber", kx_w, kx_h, t, special_timer=1.0)
+            ansi = kitty_renderer.render_to_ansi(frame, cols=k_cols, rows=k_rows)
+            assert "\x1b_Ga=T,f=100" in ansi
+        avg_ms = (time.perf_counter() - t0) * 1000.0 / 10.0
+        timings.append((f"kitty-{mode}", avg_ms))
+        print(f"[smoke] kitty {kx_w}x{kx_h} {mode:5s}: {avg_ms:5.2f} ms/frame")
+
     avg_80x24 = max(ms for lbl, ms in timings if lbl.startswith("80x24"))
-    avg_160x50 = max(ms for lbl, ms in timings if lbl.startswith("160x50"))
+    avg_kitty = max(ms for lbl, ms in timings if lbl.startswith("kitty-"))
     assert avg_80x24 < 20.0, f"80x24 frame time exceeded 20ms: {avg_80x24:.2f}ms"
-    assert avg_160x50 < 25.0, f"160x50 frame time exceeded 25ms: {avg_160x50:.2f}ms"
+    assert avg_kitty < 25.0, f"HD Kitty frame time exceeded 25ms: {avg_kitty:.2f}ms"
     print("Smoke test OK.")
     return 0
 
@@ -58,7 +78,7 @@ def run_smoke_test(registry: CharacterRegistry) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="anime-stage",
-        description="Full-screen 24-bit TrueColor animated anime characters for spare terminal panels.",
+        description="Full-screen 24-bit HD animated anime characters for spare terminal panels.",
     )
     parser.add_argument(
         "--chars",
@@ -86,6 +106,12 @@ def build_parser() -> argparse.ArgumentParser:
         choices=SCENE_ORDER,
         default="sakura",
         help="Initial animated backdrop scene (default: sakura)",
+    )
+    parser.add_argument(
+        "--renderer",
+        choices=["auto", "kitty", "halfblock"],
+        default="auto",
+        help="Graphics backend: 'kitty' (HD in Herdr/Ghostty/Kitty), 'halfblock', or 'auto' (default: auto)",
     )
     parser.add_argument(
         "--fps",
@@ -152,6 +178,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         scene_id=args.scene,
         fps=args.fps,
         open_picker_first=open_picker,
+        renderer_mode=args.renderer,
     )
 
 

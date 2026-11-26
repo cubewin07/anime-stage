@@ -1,13 +1,19 @@
-"""Tests for the 24-bit half-block renderer and animated anime scenes."""
+"""Tests for HalfBlockRenderer, KittyGraphicsRenderer, detection, and animated scenes."""
 
 from __future__ import annotations
 
+import base64
 import time
 
 import numpy as np
+import pytest
 
 from anime_stage.scenes import SCENE_ORDER, SCENES, render_scene
-from anime_stage.terminal import HalfBlockRenderer
+from anime_stage.terminal import (
+    HalfBlockRenderer,
+    KittyGraphicsRenderer,
+    detect_renderer_mode,
+)
 
 
 def test_half_block_renderer_sizes_and_diffing() -> None:
@@ -19,20 +25,57 @@ def test_half_block_renderer_sizes_and_diffing() -> None:
         assert ansi1.endswith("\x1b[?2026l")
         assert ansi1.count("▀") == cols * rows
 
-        # Identical second frame should emit no row draw commands (only sync + reset).
         ansi_same = renderer.render_to_ansi(frame1)
         assert "▀" not in ansi_same
 
-        # Animated frame at t=0.5 should emit updated pixels.
         frame2 = render_scene("sakura", rows * 2, cols, 0.5)
         ansi2 = renderer.render_to_ansi(frame2)
         assert "▀" in ansi2
 
 
+def test_kitty_renderer_encodes_png_chunks_and_overlays() -> None:
+    renderer = KittyGraphicsRenderer(max_dim=320)
+    px_w, px_h = renderer.preferred_canvas_size(100, 35)
+    assert max(px_w, px_h) == 320
+    assert px_w % 2 == 0 and px_h % 2 == 0
+
+    frame = render_scene("sakura", px_h, px_w, 0.2)
+    overlays = [(1, 2, "Anime Stage", (255, 255, 255), (20, 20, 40))]
+    ansi = renderer.render_to_ansi(frame, overlays=overlays, cols=100, rows=35)
+    assert ansi.startswith("\x1b[?2026h")
+    assert ansi.endswith("\x1b[?2026l")
+    assert "\x1b_Ga=T,f=100,i=1,p=1,q=2,C=1,z=-1,c=100,r=35" in ansi
+    assert "Anime Stage" in ansi
+
+    # Removing overlays should clear the previously touched row cleanly.
+    ansi_cleared = renderer.render_to_ansi(frame, overlays=None, cols=100, rows=35)
+    assert "\x1b[2;1H\x1b[0m\x1b[2K" in ansi_cleared
+
+    # Verify PNG header inside the transmitted Kitty payload.
+    first_start = ansi.index(";iVBOR") if ";iVBOR" in ansi else ansi.index("m=1;") + 4
+    snippet = ansi[first_start : first_start + 16]
+    if ";" in snippet:
+        snippet = snippet.split(";", 1)[1]
+    raw = base64.b64decode(snippet[:12])
+    assert raw.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_detect_renderer_mode_for_herdr(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TERM_PROGRAM", "herdr")
+    monkeypatch.delenv("TMUX", raising=False)
+    assert detect_renderer_mode("auto") == "kitty"
+    assert detect_renderer_mode("halfblock") == "halfblock"
+
+    monkeypatch.setenv("TERM_PROGRAM", "Apple_Terminal")
+    monkeypatch.delenv("KITTY_WINDOW_ID", raising=False)
+    monkeypatch.delenv("GHOSTTY_RESOURCES_DIR", raising=False)
+    assert detect_renderer_mode("auto") == "halfblock"
+    assert detect_renderer_mode("kitty") == "kitty"
+
+
 def test_half_block_renderer_overlays_and_performance() -> None:
     renderer = HalfBlockRenderer()
     cols, rows = 160, 50
-    frame = render_scene("cyber", rows * 2, cols, 1.2)
     overlays = [(0, 2, "Anime Stage", (255, 255, 255), (20, 20, 40))]
 
     t0 = time.perf_counter()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 import time
-from typing import List, Optional
+from typing import List, Optional, Union
 
 from anime_stage.characters import (
     CharacterAgent,
@@ -16,9 +16,24 @@ from anime_stage.layouts import render_grid_frame, render_stage_frame
 from anime_stage.particles import ParticleSystem
 from anime_stage.picker import run_picker
 from anime_stage.scenes import SCENE_ORDER, SCENES
-from anime_stage.terminal import HalfBlockRenderer, Overlay, TerminalSession, get_size, read_key
+from anime_stage.terminal import (
+    HalfBlockRenderer,
+    KITTY_DELETE_ALL,
+    KittyGraphicsRenderer,
+    Overlay,
+    TerminalSession,
+    detect_renderer_mode,
+    get_size,
+    read_key,
+)
 
 _NEXT_ACTION_CYCLE = ("signature", "jump", "dash", "dance", "wave", "sleep")
+Renderer = Union[KittyGraphicsRenderer, HalfBlockRenderer]
+
+
+def _make_renderer(mode: str) -> Renderer:
+    resolved = detect_renderer_mode(mode)
+    return KittyGraphicsRenderer() if resolved == "kitty" else HalfBlockRenderer()
 
 
 def _help_overlays(
@@ -26,6 +41,7 @@ def _help_overlays(
     rows: int,
     mode: str,
     scene_id: str,
+    renderer_name: str,
     speed: float,
     specs: List[CharacterSpec],
 ) -> List[Overlay]:
@@ -34,11 +50,11 @@ def _help_overlays(
     if len(specs) > 3:
         names += f" +{len(specs) - 3}"
     lines = [
-        f" Anime Stage [{mode.upper()} · {SCENES[scene_id].name} · {speed:.1f}x] ",
+        f" Anime Stage [{mode.upper()} · {SCENES[scene_id].name} · {renderer_name.upper()} · {speed:.1f}x] ",
         f" Active: {names} ",
         " p: Picker  l: Stage/Grid  b: Backdrop  Space: Burst ",
-        " d: Dance   n: Next Action r: Random    +/-: Speed   ",
-        " ?: Hide Help                          q/Esc: Quit  ",
+        " d: Dance   n: Next Action g: HD/HalfBlk r: Random    ",
+        " +/-: Speed ?: Hide Help                  q/Esc: Quit ",
     ]
     width = min(cols - 2, max(len(line) for line in lines))
     overlays: List[Overlay] = []
@@ -64,27 +80,28 @@ def run_stage(
     scene_id: str = "sakura",
     fps: int = 24,
     open_picker_first: bool = False,
+    renderer_mode: str = "auto",
 ) -> int:
     """Run the full-screen animated anime stage until the user quits."""
     rng = random.Random()
-    renderer = HalfBlockRenderer()
+    renderer: Renderer = _make_renderer(renderer_mode)
     target_fps = max(8, min(60, fps))
     frame_interval = 1.0 / target_fps
 
     selected_ids = list(initial_ids or [])
     if not selected_ids and not open_picker_first:
-        selected_ids = ["kitsune", "neko", "ronin"]
+        selected_ids = ["kitsune", "ronin", "slime"]
 
     current_mode = mode if mode in ("stage", "grid") else "stage"
     current_scene = scene_id if scene_id in SCENES else SCENE_ORDER[0]
 
-    with TerminalSession() as session:
+    with TerminalSession(clear_kitty=True) as session:
         if open_picker_first:
             picked = run_picker(
                 session,
                 renderer,
                 registry,
-                initial_selected=selected_ids or ["kitsune", "neko", "ronin"],
+                initial_selected=selected_ids or ["kitsune", "ronin", "slime"],
                 initial_mode=current_mode,
                 initial_scene=current_scene,
             )
@@ -120,7 +137,7 @@ def run_stage(
                 renderer.invalidate()
 
             cols, rows = get_size()
-            px_w, px_h = cols, rows * 2
+            px_w, px_h = renderer.preferred_canvas_size(cols, rows)
 
             if current_mode == "stage":
                 update_agent_interactions(agents, dt, rng, particles=stage_particles)
@@ -145,11 +162,11 @@ def run_stage(
                 )
 
             overlays = (
-                _help_overlays(cols, rows, current_mode, current_scene, speed, specs)
+                _help_overlays(cols, rows, current_mode, current_scene, renderer.mode_name, speed, specs)
                 if show_help
                 else None
             )
-            renderer.present(frame, overlays=overlays)
+            renderer.present(frame, overlays=overlays, cols=cols, rows=rows)
 
             elapsed = time.monotonic() - loop_start
             wait = max(0.0, frame_interval - elapsed)
@@ -184,6 +201,15 @@ def run_stage(
             elif key == "b":
                 idx = SCENE_ORDER.index(current_scene)
                 current_scene = SCENE_ORDER[(idx + 1) % len(SCENE_ORDER)]
+            elif key == "g":
+                # Live toggle between HD Kitty Graphics and Half-Block TrueColor.
+                if isinstance(renderer, KittyGraphicsRenderer):
+                    session.stream.write(KITTY_DELETE_ALL + "\x1b[2J")
+                    session.stream.flush()
+                    renderer = HalfBlockRenderer()
+                else:
+                    renderer = KittyGraphicsRenderer()
+                renderer.invalidate()
             elif key == "SPACE":
                 for agent in agents:
                     agent.trigger_special(1.6, particles=stage_particles)

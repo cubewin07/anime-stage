@@ -12,7 +12,12 @@ from anime_stage.characters import (
     update_agent_interactions,
 )
 from anime_stage.particles import ParticleSystem
-from anime_stage.sprites import ACTIONS, render_builtin_sprite
+from anime_stage.sprites import ACTIONS, has_hd_asset, render_builtin_sprite
+
+
+def test_all_builtin_characters_have_bundled_hd_assets() -> None:
+    for spec in BUILTIN_SPECS:
+        assert has_hd_asset(spec.id), f"Missing bundled HD PNG asset for {spec.id}"
 
 
 def test_all_nine_actions_produce_distinct_sprites() -> None:
