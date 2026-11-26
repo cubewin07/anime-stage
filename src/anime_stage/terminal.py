@@ -1,18 +1,22 @@
-"""Terminal session management, input decoding, and 24-bit half-block ANSI renderer."""
+"""Terminal session management, input decoding, Half-Block and Kitty Graphics HD renderers."""
 
 from __future__ import annotations
 
+import base64
+import fcntl
+import io
 import os
 import select
 import shutil
 import signal
+import struct
 import sys
 import termios
 import tty
-from dataclasses import dataclass
-from typing import Callable, Optional, Sequence, Tuple
+from typing import Optional, Sequence, Tuple
 
 import numpy as np
+from PIL import Image
 
 RGB = Tuple[int, int, int]
 Overlay = Tuple[int, int, str, RGB, Optional[RGB]]
@@ -24,6 +28,9 @@ ALT_EXIT = "\x1b[?1049l"
 CURSOR_HIDE = "\x1b[?25l"
 CURSOR_SHOW = "\x1b[?25h"
 RESET_ALL = "\x1b[0m"
+KITTY_DELETE_ALL = "\x1b_Ga=d,d=A,q=2\x1b\\"
+
+_KITTY_TERM_PROGRAMS = {"herdr", "ghostty", "kitty", "wezterm"}
 
 
 def get_size() -> Tuple[int, int]:
@@ -34,11 +41,48 @@ def get_size() -> Tuple[int, int]:
     return cols, rows
 
 
+def get_pixel_size() -> Tuple[int, int]:
+    """Return (xpixel, ypixel) via TIOCGWINSZ ioctl, or (0, 0) if unavailable."""
+    for stream in (sys.stdout, sys.stdin):
+        try:
+            fd = stream.fileno()
+            if not os.isatty(fd):
+                continue
+            packed = fcntl.ioctl(fd, termios.TIOCGWINSZ, b"\x00" * 8)
+            _rows, _cols, xpixel, ypixel = struct.unpack("HHHH", packed)
+            if xpixel > 0 and ypixel > 0:
+                return int(xpixel), int(ypixel)
+        except (OSError, ValueError, struct.error):
+            continue
+    return 0, 0
+
+
+def detect_renderer_mode(requested: str = "auto") -> str:
+    """Resolve renderer backend ('kitty' or 'halfblock') from CLI choice and environment."""
+    req = requested.lower().strip()
+    if req in ("kitty", "halfblock"):
+        return req
+
+    term_prog = os.environ.get("TERM_PROGRAM", "").lower()
+    in_tmux = bool(os.environ.get("TMUX"))
+    if in_tmux and term_prog != "herdr":
+        return "halfblock"
+
+    if (
+        term_prog in _KITTY_TERM_PROGRAMS
+        or bool(os.environ.get("KITTY_WINDOW_ID"))
+        or bool(os.environ.get("GHOSTTY_RESOURCES_DIR"))
+    ):
+        return "kitty"
+    return "halfblock"
+
+
 class TerminalSession:
     """Context manager for raw tty mode, alternate screen, hidden cursor, and SIGWINCH."""
 
-    def __init__(self, stream: Optional[object] = None) -> None:
+    def __init__(self, stream: Optional[object] = None, clear_kitty: bool = True) -> None:
         self.stream = stream if stream is not None else sys.stdout
+        self.clear_kitty = clear_kitty
         self.resized: bool = False
         self._stdin_fd: Optional[int] = None
         self._old_termios: Optional[list] = None
@@ -80,7 +124,8 @@ class TerminalSession:
     def __exit__(self, _exc_type: object, _exc_val: object, _exc_tb: object) -> None:
         if self._active:
             try:
-                self.stream.write(RESET_ALL + CURSOR_SHOW + ALT_EXIT)
+                cleanup = RESET_ALL + (KITTY_DELETE_ALL if self.clear_kitty else "") + CURSOR_SHOW + ALT_EXIT
+                self.stream.write(cleanup)
                 self.stream.flush()
             except OSError:
                 pass
@@ -129,7 +174,6 @@ def read_key(timeout: float = 0.0) -> Optional[str]:
     if b in (8, 127):
         return "BACKSPACE"
     if b == 27:
-        # Check briefly for CSI/SS3 sequence bytes following ESC.
         seq = b""
         while len(seq) < 5:
             r2, _, _ = select.select([fd], [], [], 0.008)
@@ -154,7 +198,6 @@ def read_key(timeout: float = 0.0) -> Optional[str]:
         return None
 
     if b >= 128:
-        # Drain remaining UTF-8 bytes if present.
         buf = bytearray([b])
         for _ in range(3):
             r2, _, _ = select.select([fd], [], [], 0.002)
@@ -172,10 +215,16 @@ def read_key(timeout: float = 0.0) -> Optional[str]:
 class HalfBlockRenderer:
     """Fast 24-bit TrueColor half-block (`▀`) terminal renderer with row diffing."""
 
+    mode_name = "halfblock"
+
     def __init__(self) -> None:
         self._prev_frame: Optional[np.ndarray] = None
         self._prev_shape: Optional[Tuple[int, int]] = None
         self._prev_overlay_rows: set[int] = set()
+
+    def preferred_canvas_size(self, cols: int, rows: int) -> Tuple[int, int]:
+        """Return (px_w, px_h) matching 2 vertical pixels per cell."""
+        return max(20, cols), max(16, rows * 2)
 
     def invalidate(self) -> None:
         """Force the next frame to redraw every row."""
@@ -188,6 +237,8 @@ class HalfBlockRenderer:
         frame: np.ndarray,
         overlays: Optional[Sequence[Overlay]] = None,
         force_full: bool = False,
+        cols: Optional[int] = None,
+        rows: Optional[int] = None,
     ) -> str:
         """Convert an RGB uint8 array of shape (2*rows, cols, 3) into ANSI escape output."""
         if frame.ndim != 3 or frame.shape[2] != 3:
@@ -195,13 +246,12 @@ class HalfBlockRenderer:
         if frame.shape[0] % 2 != 0:
             raise ValueError(f"Frame height must be even for half-block rendering, got {frame.shape[0]}")
 
-        height, cols, _ = frame.shape
-        rows = height // 2
+        height, frame_cols, _ = frame.shape
+        frame_rows = height // 2
 
         if frame.dtype != np.uint8:
             frame = np.clip(frame, 0, 255).astype(np.uint8)
 
-        # Pack RGB into 24-bit integer per pixel for fast row equality and run-length coalescing.
         packed = (
             (frame[:, :, 0].astype(np.uint32) << 16)
             | (frame[:, :, 1].astype(np.uint32) << 8)
@@ -210,14 +260,14 @@ class HalfBlockRenderer:
         top_rows = packed[0::2]
         bot_rows = packed[1::2]
 
-        shape_changed = self._prev_shape != (rows, cols)
+        shape_changed = self._prev_shape != (frame_rows, frame_cols)
         full_redraw = force_full or shape_changed or self._prev_frame is None
 
         overlay_by_row: dict[int, list[Overlay]] = {}
         if overlays:
             for ov in overlays:
                 r = ov[0]
-                if 0 <= r < rows:
+                if 0 <= r < frame_rows:
                     overlay_by_row.setdefault(r, []).append(ov)
 
         current_overlay_rows = set(overlay_by_row.keys())
@@ -230,7 +280,7 @@ class HalfBlockRenderer:
                 bot_rows != prev_bot, axis=1
             )
         else:
-            changed_mask = np.ones(rows, dtype=bool)
+            changed_mask = np.ones(frame_rows, dtype=bool)
 
         out: list[str] = [SYNC_BEGIN]
         if shape_changed or force_full:
@@ -239,7 +289,7 @@ class HalfBlockRenderer:
         top_list = top_rows.tolist()
         bot_list = bot_rows.tolist()
 
-        for r in range(rows):
+        for r in range(frame_rows):
             if not (changed_mask[r] or r in dirty_overlay_rows):
                 continue
 
@@ -250,12 +300,12 @@ class HalfBlockRenderer:
             last_fg = -1
             last_bg = -1
             c = 0
-            while c < cols:
+            while c < frame_cols:
                 fg = t_row[c]
                 bg = b_row[c]
                 run_start = c
                 c += 1
-                while c < cols and t_row[c] == fg and b_row[c] == bg:
+                while c < frame_cols and t_row[c] == fg and b_row[c] == bg:
                     c += 1
 
                 if fg != last_fg and bg != last_bg:
@@ -280,14 +330,13 @@ class HalfBlockRenderer:
 
             if r in overlay_by_row:
                 for _, col, text, fg_rgb, bg_rgb in overlay_by_row[r]:
-                    if col >= cols or not text:
+                    if col >= frame_cols or not text:
                         continue
-                    clipped = text[: max(0, cols - col)]
+                    clipped = text[: max(0, frame_cols - col)]
                     if not clipped:
                         continue
                     if bg_rgb is None:
-                        # Use the average of top/bottom pixels under the first cell as backdrop.
-                        sample_col = max(0, min(cols - 1, col))
+                        sample_col = max(0, min(frame_cols - 1, col))
                         px = top_list[r][sample_col]
                         bg_rgb = ((px >> 16) & 255, (px >> 8) & 255, px & 255)
                     out.append(
@@ -300,7 +349,7 @@ class HalfBlockRenderer:
         out.append(SYNC_END)
 
         self._prev_frame = packed
-        self._prev_shape = (rows, cols)
+        self._prev_shape = (frame_rows, frame_cols)
         self._prev_overlay_rows = current_overlay_rows
         return "".join(out)
 
@@ -310,9 +359,146 @@ class HalfBlockRenderer:
         overlays: Optional[Sequence[Overlay]] = None,
         force_full: bool = False,
         stream: Optional[object] = None,
+        cols: Optional[int] = None,
+        rows: Optional[int] = None,
     ) -> None:
         """Render frame and flush it to stdout (or provided stream)."""
         target = stream if stream is not None else sys.stdout
-        payload = self.render_to_ansi(frame, overlays=overlays, force_full=force_full)
+        payload = self.render_to_ansi(
+            frame, overlays=overlays, force_full=force_full, cols=cols, rows=rows
+        )
+        target.write(payload)
+        target.flush()
+
+
+class KittyGraphicsRenderer:
+    """HD Kitty Graphics Protocol renderer (Herdr / Ghostty / Kitty / WezTerm)."""
+
+    mode_name = "kitty"
+
+    def __init__(self, max_dim: int = 520) -> None:
+        self.max_dim = max(128, max_dim)
+        self._prev_grid: Optional[Tuple[int, int]] = None
+        self._prev_overlay_rows: set[int] = set()
+        self._needs_reset: bool = True
+
+    def preferred_canvas_size(self, cols: int, rows: int) -> Tuple[int, int]:
+        """Compute HD pixel canvas matching true terminal pixel aspect ratio."""
+        xpx, ypx = get_pixel_size()
+        if xpx <= 0 or ypx <= 0:
+            xpx = max(20, cols)
+            ypx = max(16, rows * 2)
+
+        if xpx >= ypx:
+            px_w = self.max_dim
+            px_h = int(round(self.max_dim * (ypx / xpx)))
+        else:
+            px_h = self.max_dim
+            px_w = int(round(self.max_dim * (xpx / ypx)))
+
+        # Ensure even dimensions >= 64.
+        px_w = max(64, (px_w + 1) & ~1)
+        px_h = max(64, (px_h + 1) & ~1)
+        return px_w, px_h
+
+    def invalidate(self) -> None:
+        """Force full placement reset on the next rendered frame."""
+        self._prev_grid = None
+        self._prev_overlay_rows.clear()
+        self._needs_reset = True
+
+    def render_to_ansi(
+        self,
+        frame: np.ndarray,
+        overlays: Optional[Sequence[Overlay]] = None,
+        force_full: bool = False,
+        cols: Optional[int] = None,
+        rows: Optional[int] = None,
+    ) -> str:
+        """Encode an RGB uint8 HD canvas as a full-screen Kitty image behind text overlays."""
+        if frame.ndim != 3 or frame.shape[2] != 3:
+            raise ValueError(f"Expected (H, W, 3) RGB frame, got {frame.shape}")
+        if frame.dtype != np.uint8:
+            frame = np.clip(frame, 0, 255).astype(np.uint8)
+
+        if cols is None or rows is None:
+            t_cols, t_rows = get_size()
+            cols = cols or t_cols
+            rows = rows or t_rows
+
+        buf = io.BytesIO()
+        Image.fromarray(frame, mode="RGB").save(buf, format="PNG", compress_level=1)
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+        out: list[str] = [SYNC_BEGIN]
+        grid_changed = self._prev_grid != (cols, rows)
+        if force_full or self._needs_reset or grid_changed:
+            out.append(KITTY_DELETE_ALL)
+            out.append("\x1b[2J")
+            self._needs_reset = False
+
+        # Transmit image id=1 placement p=1 at z=-1 covering all (cols, rows) cells.
+        out.append("\x1b[1;1H")
+        chunk_size = 4096
+        total_len = len(b64)
+        offset = 0
+        first = True
+        while offset < total_len:
+            chunk = b64[offset : offset + chunk_size]
+            offset += chunk_size
+            more = 1 if offset < total_len else 0
+            if first:
+                out.append(
+                    f"\x1b_Ga=T,f=100,i=1,p=1,q=2,C=1,z=-1,c={cols},r={rows},m={more};{chunk}\x1b\\"
+                )
+                first = False
+            else:
+                out.append(f"\x1b_Gm={more};{chunk}\x1b\\")
+
+        overlay_by_row: dict[int, list[Overlay]] = {}
+        if overlays:
+            for ov in overlays:
+                r = ov[0]
+                if 0 <= r < rows:
+                    overlay_by_row.setdefault(r, []).append(ov)
+
+        current_overlay_rows = set(overlay_by_row.keys())
+        stale_rows = self._prev_overlay_rows | current_overlay_rows
+        for r in sorted(stale_rows):
+            out.append(f"\x1b[{r + 1};1H{RESET_ALL}\x1b[2K")
+            if r in overlay_by_row:
+                for _, col, text, fg_rgb, bg_rgb in overlay_by_row[r]:
+                    if col >= cols or not text:
+                        continue
+                    clipped = text[: max(0, cols - col)]
+                    if not clipped:
+                        continue
+                    bg = bg_rgb if bg_rgb is not None else (24, 20, 44)
+                    out.append(
+                        f"\x1b[{r + 1};{col + 1}H"
+                        f"\x1b[38;2;{fg_rgb[0]};{fg_rgb[1]};{fg_rgb[2]};"
+                        f"48;2;{bg[0]};{bg[1]};{bg[2]}m{clipped}"
+                    )
+
+        out.append(RESET_ALL)
+        out.append(SYNC_END)
+        self._prev_grid = (cols, rows)
+        self._prev_overlay_rows = current_overlay_rows
+        return "".join(out)
+
+    def present(
+        self,
+        frame: np.ndarray,
+        overlays: Optional[Sequence[Overlay]] = None,
+        force_full: bool = False,
+        stream: Optional[object] = None,
+        cols: Optional[int] = None,
+        rows: Optional[int] = None,
+    ) -> None:
+        """Render HD Kitty frame and flush it to stdout (or provided stream)."""
+        target = stream if stream is not None else sys.stdout
+        payload = self.render_to_ansi(
+            frame, overlays=overlays, force_full=force_full, cols=cols, rows=rows
+        )
         target.write(payload)
         target.flush()
