@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resolve symlinked script location portably on macOS/Linux.
+SELF_PATH="$(/usr/bin/python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "${BASH_SOURCE[0]}")"
+REPO_DIR="$(cd "$(dirname "$SELF_PATH")/.." && pwd)"
+
+if [[ -x "$REPO_DIR/.venv/bin/anime-stage" ]]; then
+  exec "$REPO_DIR/.venv/bin/anime-stage" "$@"
+fi
+exec uv run --project "$REPO_DIR" anime-stage "$@"
