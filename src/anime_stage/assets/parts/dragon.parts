@@ -1,0 +1,141 @@
+// Pocket Dragon — cute quadruped dragon whelp: jade scales, cream belly, golden horns, wings, fire-bubble breath.
+[legend]
+d = scale:0; g = scale:1; G = scale:2; L = scale:3; H = scale:4
+c = belly:1; C = belly:2; W = belly:3
+o = horn:1; O = horn:2; Q = horn:4
+w = wing:1; M = wing:2; m = wing:3; q = wing:0
+f = fire:1; F = fire:2; y = fire:3; Y = fire:4
+b = bubble:2; B = bubble:4
+
+// Quadruped dragon torso (side-facing to the right, 22x14).
+[part dragon.body.base pivot=11,13 anchor.neck=17,4 anchor.tail=2,7 anchor.wing=9,2 anchor.leg_f=15,10 anchor.leg_b=5,10]
+......oo..............
+......gGGg............
+....ggGGGGgg..........
+...gGGGGGGGGg.........
+..gGGGGGGGGGGgg.......
+.gGGGGGGGGGGGGGGg.....
+gGGGGGCCCCCCCCGGGg....
+gGGGGCCCCCCCCCCGGG....
+.gGGGCCCCCCCCCCGGg....
+..ggGCCCCCCCCCCGg.....
+...ggGCCCCCCCCGg......
+.....ggggggggg........
+
+// Curled-up napping dragon body.
+[part dragon.body.curl pivot=12,11 anchor.neck=16,5 anchor.tail=5,8 anchor.wing=10,3 anchor.leg_f=14,10 anchor.leg_b=7,10]
+......ggggggg...........
+....ggGGGGGGGgg.........
+..ggGGGGGGGGGGGgg.......
+.gGGGGCCCCCCCCGGGg......
+gGGGGCCCCCCCCCCGGGg.....
+gGGGCCCCCCCCCCCCGGg.....
+gGGCCCCCCCCCCCCCCGg.....
+.gGGCCCCCCCCCCCCGg......
+..ggGGGGGGGGGGGGg.......
+....gggggggggggg........
+
+// Dragon head (facing forward-right, shares base_body eyes/mouth/cheek/fx!).
+[part dragon.head.base pivot=6,13 anchor.eyes=9,6 anchor.mouth=9,11 anchor.cheek=9,9 anchor.horn=6,1 anchor.fx=14,1 anchor.breath=16,11]
+.....gggggggg.....
+...ggGGGGGGGGgg...
+..gGGGGGGGGGGGGg..
+.gGGGGGGGGGGGGGGg.
+.gGGGGGGGGGGGGGGg.
+gGGGGGGGGGGGGGGGGg
+gGGGGGGGGGGGGGGGGg
+gGGGGGGGGGGGGGGGGg
+gGGGGGGGGGGGGGGGGg
+.gGGGGGGGGGGGGGGg.
+.gGGGGGGGGCCCCCCg.
+..ggGGGGGCCCCCCC..
+....ggggggCCCCC...
+
+// Golden dragon horns + ear fins.
+[part dragon.horn.base pivot=6,5]
+.Q......Q..
+.OQ....OQ..
+.oOQ..oOQ..
+..oOO..oOO.
+...oo...oo.
+
+// Stubby dragon legs (right-side quadruped stance).
+[part dragon.leg.stand pivot=2,0]
+.gGG.
+.gGG.
+.gGG.
+gLLg.
+oooo.
+
+[part dragon.leg.step pivot=2,0]
+.gGG.
+.gGG.
+gLLg.
+oooo.
+
+[part dragon.leg.lift pivot=2,0]
+.gGG.
+gLLg.
+oooo.
+
+[part dragon.leg.tuck pivot=2,0]
+gGG..
+oooo.
+
+// Sweeping dragon tail with golden spikes.
+[part dragon.tail.base pivot=11,5]
+...oo.......
+..gGGgg.....
+...gGGGgg...
+..o.gGGGGg..
+.....gGGGGgg
+......gGGGGG
+.......ggggg
+
+[part dragon.tail.swayl pivot=11,7]
+..oo........
+.gGGgg......
+..gGGGg.....
+...gGGGgg...
+..o.gGGGGg..
+.....gGGGGgg
+......gGGGGG
+.......ggggg
+
+[part dragon.tail.swayr pivot=11,3]
+......gGGGGG
+.....gGGGGgg
+..o.gGGGGg..
+...gGGGgg...
+..gGGgg.....
+...oo.......
+
+// Little dragon wings.
+[part dragon.wing.base pivot=7,8]
+.QQ.....
+.mMMq...
+.mMMMmq.
+.mMMMMmq
+..mMMMmq
+...mMMmq
+....mmmm
+.....ww.
+
+[part dragon.wing.flap pivot=7,10]
+QQQ.....
+mMMMq...
+mMMMMq..
+mMMMMMq.
+.mMMMMq.
+..mMMMq.
+...mmmm.
+....ww..
+
+// Bubble-fire breath burst!
+[part dragon.breath.fire pivot=0,4]
+..........bBb...
+..fFFF...bBBBb..
+ffFYYYF.bBBBBBb.
+ffFYYYYFFbBBBBb.
+..fFFYYFF..bb...
+...fff..........

@@ -1,0 +1,125 @@
+// Shadow Ninja — scarf shinobi with kunai: spiky silver hair, forehead guard, face mask, streaming scarf & kunai.
+[legend]
+G = hair:0; g = hair:1; h = hair:2; H = hair:3; j = hair:4
+m = mask:0; M = mask:1; P = mask:2
+p = plate:1; Q = plate:3
+r = scarf:1; R = scarf:2; Z = scarf:3
+Y = top:0; y = top:1; t = top:2; T = top:3
+n = trim:1; k = trim:2; K = trim:3
+V = bottom:0; v = bottom:1; u = bottom:2; U = bottom:3
+b = steel:2; B = steel:4
+s = smoke:1; S = smoke:2; W = smoke:3
+
+[part ninja.hairf.base pivot=11,6 mirror=x]
+.....g..g..
+....gghhgg.
+...ghhhhhhg
+..gghhhhhhh
+.ghhhhhHHjH
+ghhhhhhHHHH
+ghhhhhhghhh
+ghhghhh.ghh
+ghg.ghg..gh
+gg...g....g
+g..........
+
+[part ninja.hairb.base pivot=13,4 mirror=x]
+.....GGgggggg
+...GGgghhhhhh
+..Gggghhhhhhh
+.Ggghhhhhhhhh
+.Gghhhhhhhhhh
+Ggghhhhhhhhhh
+Ggghhhhhhhhhh
+Ggghhhhhhhhhh
+.Gghhhhhhhhhh
+..Gghhhhhhhhh
+...GGghhhhhhh
+.....GGgghhhh
+
+// Forehead protector headband worn on the brow.
+[part ninja.hat.base pivot=10,-6 mirror=x]
+..pppppppp
+.pQQQQQQQp
+mmmmmmmmmm
+
+// Shinobi mask covering lower face (placed on mouth slot so it sits right below the eyes!).
+[part ninja.mouth.mask pivot=5,1 mirror=x]
+mmMMM
+mMMMP
+MMMMM
+.mmm.
+
+// Dark shinobi armor vest with teal scarf collar and strapped leggings.
+[part ninja.torso.base pivot=7,16 anchor.neck=7,1 anchor.sh_l=1,3 anchor.sh_r=12,3 anchor.hip_l=4,13 anchor.hip_r=9,13 anchor.tail=7,13 anchor.back=7,3 anchor.chest=7,7 mirror=x]
+......m
+.rRRRRR
+rRRZZRR
+.rrRRRr
+ttTTtkk
+tTTTTtk
+ytTTTTk
+yttTTTt
+yttttTt
+.nkkkkk
+.uuuuUu
+uuuuuUu
+uuvuuUu
+uuvuuUu
+uvvuuvu
+vvvvvvv
+.vvvvvv
+
+// Streaming ninja scarf behind the shoulders.
+[part ninja.back.base pivot=0,0]
+rrr.............
+rRrrr...........
+.rRRrrrr........
+..rrRRRrrrr.....
+....rrrRRRrrr...
+......rrrrRRrr..
+........rrrr....
+
+[part ninja.back.swayl pivot=0,0]
+rrr.......
+rRrr......
+.rRrr.....
+.rRRrr....
+..rrRRr...
+...rrRr...
+.....rr...
+
+[part ninja.back.swayr pivot=0,0]
+rrr..................
+rRrrrrr..............
+.rrRRRRrrrrr.........
+...rrrrRRRRRrrrrr....
+.......rrrrrrRRRrrrr.
+
+// Smoke puff cloak used when ninja vanishes & peeks in quirk.
+[part ninja.fx.smoke pivot=8,4]
+...sSSSs....
+.sSSWWWSss..
+sSWWWWWWWSS.
+SSWWWWWWWWWs
+.sSSWWWWSSs.
+..ssSSSSss..
+
+// Throwing kunai in right & left hands.
+[part ninja.prop.kunai pivot=1,6]
+.B.
+bBb
+bBb
+.b.
+.n.
+.n.
+.R.
+
+[part ninja.propl.kunai pivot=1,6]
+.B.
+bBb
+bBb
+.b.
+.n.
+.n.
+.R.

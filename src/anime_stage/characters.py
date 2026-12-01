@@ -23,6 +23,12 @@ AFTERIMAGE_TINTS: Dict[str, Tuple[int, int, int]] = {
     "witch": (200, 155, 255),
     "mecha": (76, 255, 198),
     "slime": (96, 232, 255),
+    "oni": (255, 110, 72),
+    "idol": (255, 128, 206),
+    "yurei": (120, 242, 224),
+    "tengu": (126, 214, 152),
+    "ninja": (86, 226, 212),
+    "dragon": (86, 230, 152),
 }
 
 _AUTONOMOUS_ACTIONS: Tuple[Tuple[str, float], ...] = (
@@ -72,6 +78,18 @@ def emit_character_vfx(
         particles.emit_thruster(x, y, facing=facing, burst=burst)
     elif char_id == "slime":
         particles.emit_slime_splash(x, y, burst=burst)
+    elif char_id == "oni":
+        particles.emit_taiko_rings(x, y, burst=burst)
+    elif char_id == "idol":
+        particles.emit_idol_spotlight(x, y, burst=burst)
+    elif char_id == "yurei":
+        particles.emit_hitodama_wisps(x, y, burst=burst)
+    elif char_id == "tengu":
+        particles.emit_tengu_feathers(x, y, facing=facing, burst=burst)
+    elif char_id == "ninja":
+        particles.emit_ninja_smoke(x, y, burst=burst)
+    elif char_id == "dragon":
+        particles.emit_bubble_fire(x, y, facing=facing, burst=burst)
     else:
         particles.emit_social_burst(x, y, "sparkle")
 
@@ -357,12 +375,12 @@ class CharacterAgent:
             if particles is not None:
                 particles.emit_dust(self.x, self.ground_y_norm, count=6)
         elif action == "signature":
-            if self.spec.id == "ronin":
+            if self.spec.id in ("ronin", "ninja"):
                 self.vx = self.facing * 0.16
-            elif self.spec.id == "slime":
+            elif self.spec.id in ("slime", "dragon"):
                 self.vy = 0.56
                 self.vx = self.facing * 0.05
-            elif self.spec.id in ("witch", "mecha"):
+            elif self.spec.id in ("witch", "mecha", "tengu", "yurei"):
                 self.vy = 0.38
                 self.vx = self.facing * 0.03
             else:
@@ -458,7 +476,7 @@ class CharacterAgent:
 
         # Vertical gravity / levitation physics.
         levitating = (
-            self.spec.id in ("witch", "mecha")
+            self.spec.id in ("witch", "mecha", "tengu", "yurei")
             and self.action in ("signature", "special")
             and self.action_time < self.action_duration * 0.8
         )
@@ -482,7 +500,7 @@ class CharacterAgent:
         should_trail = (
             self.action == "dash"
             or self.action == "special"
-            or (self.action == "signature" and self.spec.id in ("ronin", "mecha"))
+            or (self.action == "signature" and self.spec.id in ("ronin", "mecha", "ninja", "tengu"))
         )
         if should_trail and self.emit_accum >= 0.075:
             self.afterimages.append((self.x, self.y_offset, self.facing, 0.42))

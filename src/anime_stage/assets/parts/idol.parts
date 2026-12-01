@@ -1,0 +1,113 @@
+// Pop Idol — twin-bun starlight idol: sunny golden hair, odango buns with ribbons, frilly idol dress & star mic.
+[legend]
+G = hair:0; g = hair:1; h = hair:2; H = hair:3; j = hair:4
+r = ribbon:1; R = ribbon:2; P = ribbon:3
+d = skin:1
+Y = top:0; y = top:1; t = top:2; T = top:3
+c = white:2; C = white:3
+n = trim:1; k = trim:2; K = trim:3
+V = bottom:0; v = bottom:1; u = bottom:2; U = bottom:3
+m = mic:1; M = mic:2; s = glow:2; S = glow:4
+e = star:2; E = star:4
+
+[part idol.hairf.base pivot=11,6 mirror=x]
+......ggggg
+....gghhhhh
+..gghhhhhHH
+.ghhhhhHHjH
+.ghhhhhhHHH
+ghhhhhhhhhh
+ghhhhhhhhhh
+ghghhhhghhg
+ghg.ghhg.gh
+gg..ghg...g
+g....g.....
+g..........
+g..........
+
+[part idol.hairb.base pivot=15,4 mirror=x]
+......GGgggggggg
+....GGgggghhhhhh
+...Gggghhhhhhhhh
+..Ggghhhhhhhhhhh
+.Ggghhhhhhhhhhhh
+.Ggghhhhhhhhhhhh
+Ggghhhhhhhhhhhhh
+Ggghhhhhhhhhhhhh
+Ggghhhhhhhhhhhhh
+GgghHhhhhhhhhhhh
+.Ggghhhhhhhhhhhh
+.GGgghhhhhhhhhhh
+..GGggghhhhhhhh.
+...GGgghhhhhhh..
+....GGg.hhhh....
+.....G...gh.....
+
+// Twin odango buns + idol star clip + streaming ribbons.
+[part idol.hat.base pivot=13,7 mirror=x]
+..gghh.......
+.gghHHh......
+.gghhhh......
+..gghh.......
+..RRR........
+.rRPRRr......
+rr..rPR......
+.....rr......
+
+[part idol.hat.wink base=idol.hat.base]
+..gghh.......
+.gghHHh......
+.gghEEh......
+..gghh.......
+..RRR........
+.rRPRRr......
+rr..rPR......
+.....rr......
+
+// Frilly idol stage outfit: pink vest, big bow, white collar, tiered star-trimmed skirt.
+[part idol.torso.base pivot=7,16 anchor.neck=7,1 anchor.sh_l=1,3 anchor.sh_r=12,3 anchor.hip_l=4,13 anchor.hip_r=9,13 anchor.tail=7,13 anchor.back=7,4 anchor.chest=7,7 mirror=x]
+......d
+......d
+..tccCd
+.ttcCcd
+tttRRRR
+tttRPRR
+yttttTt
+yttttTT
+.ytEttt
+.cccccc
+.uuuuUu
+uuuuuUu
+uuuUuuU
+uuUuvUU
+uuvvvvU
+uvvvvvv
+.cccccc
+
+// Back stage ribbon bow tails.
+[part idol.back.base pivot=8,0 mirror=x]
+.rRR....
+rRPRr...
+rr.rRr..
+....rr..
+
+// Star stage microphone + glowing concert lightstick.
+[part idol.prop.mic pivot=2,8]
+.sSs.
+sSSSs
+.sSs.
+..M..
+..m..
+..M..
+..m..
+..M..
+..m..
+
+[part idol.propl.glow pivot=1,6]
+.S.
+sSs
+sSs
+sSs
+.M.
+.m.
+.m.
