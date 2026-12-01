@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import time
 
+import numpy as np
 import pytest
 
 from anime_stage.scenes import render_scene
