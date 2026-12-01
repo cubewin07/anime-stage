@@ -12,6 +12,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
+from anime_stage.brain import Brain, pick_interaction
 from anime_stage.particles import ParticleSystem
 from anime_stage.sprites import render_builtin_sprite, scale_rgba_to_height
 
@@ -129,6 +130,8 @@ class CharacterSpec:
         action_progress: float = 0.0,
         squash_x: float = 1.0,
         squash_y: float = 1.0,
+        expression: Optional[str] = None,
+        sway: int = 0,
     ) -> np.ndarray:
         """Render character as an RGBA sprite scaled to target_h."""
         if self.kind == "builtin":
@@ -143,6 +146,8 @@ class CharacterSpec:
                 action_progress=action_progress,
                 squash_x=squash_x,
                 squash_y=squash_y,
+                expression=expression,
+                sway=sway,
             )
         frame = self.sample_custom_frame(t)
         return scale_rgba_to_height(
@@ -243,6 +248,35 @@ class CharacterAgent:
     afterimages: List[Tuple[float, float, int, float]] = field(default_factory=list)
     emit_accum: float = 0.0
     ground_y_norm: float = 0.85
+    brain: Optional[Brain] = None
+    chatter: Optional[str] = None
+    chatter_timer: float = 0.0
+    face_override: Optional[str] = None
+    face_timer: float = 0.0
+    others: List["CharacterAgent"] = field(default_factory=list, repr=False, compare=False)
+    bubble_px: Optional[Tuple[int, int]] = None
+
+    def __post_init__(self) -> None:
+        if self.brain is None:
+            self.brain = Brain.for_character(self.spec.id)
+
+    @property
+    def face(self) -> Optional[str]:
+        """Expression to render: interaction face > mood face (only for neutral actions)."""
+        if self.face_override and self.face_timer > 0.0:
+            return self.face_override
+        if self.action in ("idle", "walk") and self.brain is not None:
+            return self.brain.face
+        return None
+
+    @property
+    def sway(self) -> int:
+        """Hair/tail/scarf trail opposite to horizontal motion (px, -2..2)."""
+        return max(-2, min(2, int(round(-self.vx * 24.0))))
+
+    def say(self, text: str, duration: float = 2.2) -> None:
+        self.chatter = text
+        self.chatter_timer = duration
 
     @classmethod
     def create_group(
@@ -302,7 +336,8 @@ class CharacterAgent:
                 self.facing = -1
             elif rng.random() < 0.45:
                 self.facing *= -1
-            self.vx = self.facing * rng.uniform(0.045, 0.075)
+            speed = self.brain.speed if self.brain is not None else 1.0
+            self.vx = self.facing * rng.uniform(0.045, 0.075) * speed
         elif action == "jump":
             if self.y_offset <= 0.01:
                 self.vy = rng.uniform(0.58, 0.72)
@@ -355,28 +390,8 @@ class CharacterAgent:
         self.set_action("special", duration=duration, particles=particles)
 
     def _pick_next_action(self, rng: random.Random) -> Tuple[str, float]:
-        candidates = [(act, w) for act, w in _AUTONOMOUS_ACTIONS if act != self.action]
-        total = sum(w for _, w in candidates)
-        r = rng.uniform(0.0, total)
-        acc = 0.0
-        chosen = "walk"
-        for act, w in candidates:
-            acc += w
-            if r <= acc:
-                chosen = act
-                break
-
-        durations = {
-            "signature": (1.7, 2.6),
-            "walk": (1.8, 3.4),
-            "jump": (0.85, 1.25),
-            "dance": (2.2, 3.6),
-            "dash": (0.75, 1.15),
-            "idle": (1.0, 2.0),
-            "sleep": (2.4, 3.8),
-        }
-        lo, hi = durations.get(chosen, (1.5, 2.5))
-        return chosen, rng.uniform(lo, hi)
+        assert self.brain is not None
+        return self.brain.choose(self, self.others, rng)
 
     def step(
         self,
@@ -395,6 +410,21 @@ class CharacterAgent:
         if self.emote_timer <= 0.0:
             self.emote = None
         self.emote_cooldown = max(0.0, self.emote_cooldown - dt)
+        self.face_timer = max(0.0, self.face_timer - dt)
+        self.chatter_timer = max(0.0, self.chatter_timer - dt)
+        if self.chatter_timer <= 0.0:
+            self.chatter = None
+        if self.brain is not None:
+            self.brain.tick(dt, self.action)
+            if self.chatter is None and self.action not in ("sleep",):
+                line = self.brain.maybe_chatter(rng)
+                if line:
+                    self.say(line)
+            # Arrive at a friend we were walking toward.
+            tx = self.brain.target_x
+            if tx is not None and self.action == "walk" and abs(self.x - tx) < 0.09:
+                self.brain.target_x = None
+                self.set_action("idle", duration=rng.uniform(1.0, 1.8), rng=rng)
 
         # Spring squash/stretch smoothly back to (1.0, 1.0).
         relax = min(1.0, dt * 8.5)
@@ -460,16 +490,17 @@ class CharacterAgent:
                 self.afterimages.pop(0)
 
         if particles is not None:
-            if self.action in ("signature", "special") and self.emit_accum >= 0.16:
+            ps = self.brain.particle_interval_scale if self.brain is not None else 1.0
+            if self.action in ("signature", "special") and self.emit_accum >= 0.16 * ps:
                 self.emit_accum = 0.0
                 emit_character_vfx(self.spec.id, self.x, self._ground_y_for_vfx(), self.facing, particles, burst=False)
-            elif self.action == "dance" and self.emit_accum >= 0.34:
+            elif self.action == "dance" and self.emit_accum >= 0.34 * ps:
                 self.emit_accum = 0.0
                 particles.emit_social_burst(self.x, self._ground_y_for_vfx(), "note")
-            elif self.action == "sleep" and self.emit_accum >= 0.65:
+            elif self.action == "sleep" and self.emit_accum >= 0.65 * ps:
                 self.emit_accum = 0.0
                 particles.emit_zzz(self.x, self._ground_y_for_vfx())
-            elif should_trail and self.emit_accum >= 0.12:
+            elif should_trail and self.emit_accum >= 0.12 * ps:
                 self.emit_accum = 0.0
                 if self.spec.id == "mecha":
                     particles.emit_thruster(self.x, self._ground_y_for_vfx(), self.facing, burst=False)
@@ -487,6 +518,7 @@ def update_agent_interactions(
 ) -> None:
     """Update all agents and trigger paired social interactions when characters meet."""
     for agent in agents:
+        agent.others = agents
         agent.step(dt, rng, particles=particles, min_x=min_x, max_x=max_x)
 
     if len(agents) < 2:
@@ -507,26 +539,31 @@ def update_agent_interactions(
                 # Face each other for a moment of interaction.
                 a.facing = 1 if b.x >= a.x else -1
                 b.facing = -a.facing
-                kind = rng.choice(("greet", "cheer", "duet", "tag"))
-
-                if kind == "greet":
-                    emote = "heart"
-                    a.set_action("wave", duration=1.6, rng=rng)
-                    b.set_action("wave", duration=1.6, rng=rng)
-                elif kind == "cheer":
-                    emote = "sparkle"
-                    a.set_action("jump", duration=1.1, rng=rng, particles=particles)
-                    b.set_action("jump", duration=1.1, rng=rng, particles=particles)
-                elif kind == "duet":
-                    emote = "note"
-                    a.set_action("dance", duration=2.4, rng=rng, particles=particles)
-                    b.set_action("dance", duration=2.4, rng=rng, particles=particles)
-                else:
-                    # Playful tag!
-                    emote = "sparkle"
-                    a.facing = -1 if b.x >= a.x else 1
-                    a.set_action("dash", duration=0.85, rng=rng, particles=particles)
-                    b.set_action("jump", duration=0.95, rng=rng, particles=particles)
+                inter, swapped = pick_interaction(a, b, rng)
+                first, second = (b, a) if swapped else (a, b)
+                emote = inter.emote
+                for who, act, flee, chase, face, lines in (
+                    (first, inter.a_action, inter.a_flee, inter.a_chase, inter.a_face, inter.a_line),
+                    (second, inter.b_action, inter.b_flee, False, inter.b_face, inter.b_line),
+                ):
+                    other = second if who is first else first
+                    toward = 1 if other.x >= who.x else -1
+                    who.facing = -toward if flee else toward
+                    if flee and act == "walk":
+                        who.set_action("dash", duration=inter.duration * 0.6, rng=rng, particles=particles)
+                    else:
+                        who.set_action(act, duration=inter.duration, rng=rng, particles=particles)
+                    if chase:
+                        who.facing = toward
+                        who.vx = abs(who.vx) * toward
+                    if face:
+                        who.face_override = face
+                        who.face_timer = inter.duration
+                    line = rng.choice(lines) if lines else who.brain.line_for(inter.kind, rng) if who.brain else None
+                    if line and rng.random() < 0.8:
+                        who.say(line, duration=min(2.6, inter.duration + 0.6))
+                    if who.brain is not None:
+                        who.brain.needs.social = max(0.0, who.brain.needs.social - 0.35)
 
                 a.emote = emote
                 b.emote = emote

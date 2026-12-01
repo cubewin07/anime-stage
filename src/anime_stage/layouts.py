@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 import math
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
 from anime_stage.characters import AFTERIMAGE_TINTS, CharacterAgent, CharacterSpec
 from anime_stage.particles import ParticleSystem
 from anime_stage.scenes import SCENES, draw_foreground, render_backdrop, render_scene
-from anime_stage.sprites import MIP_H, alpha_blit, alpha_blit_tinted, cover_crop_resize, draw_emote
+from anime_stage.sprites import (
+    MIP_H,
+    alpha_blit,
+    alpha_blit_tinted,
+    cover_crop_resize,
+    draw_emote,
+    draw_speech_bubble_icon,
+)
 
 _STATELESS_GRID_ACTIONS = ("dance", "signature", "jump", "walk", "wave")
 
@@ -78,6 +85,7 @@ def _render_agent_into_canvas(
     width: int,
     height: int,
     t: float,
+    chatter_icons: bool = False,
 ) -> None:
     """Render an agent's pixel contact shadow, afterimages, animated sprite, and emote."""
     depth_scale = 0.90 + agent.depth * 0.16
@@ -99,6 +107,8 @@ def _render_agent_into_canvas(
         action_progress=agent.action_progress,
         squash_x=agent.squash_x,
         squash_y=agent.squash_y,
+        expression=agent.face,
+        sway=agent.sway,
     )
     sh, sw = sprite.shape[:2]
     cx = int(round(agent.x * width))
@@ -125,10 +135,19 @@ def _render_agent_into_canvas(
     top_y = foot_y - lift_px - sh + 1
     left_x = cx - sw // 2
     alpha_blit(canvas, sprite, left_x, top_y)
+    # Head-top anchor (canvas px) for chatter bubbles; sprites leave ~10% headroom.
+    agent.bubble_px = (cx, max(0, top_y + sh // 10))
 
     if agent.emote and agent.emote_timer > 0:
         emote_y = max(4, top_y - max(3, sh // 9))
         draw_emote(canvas, agent.emote, cx, emote_y, scale=max(1, sh // 32))
+    elif chatter_icons and agent.chatter:
+        from anime_stage import roster
+
+        defn = roster.get(agent.spec.id)
+        accent = defn.accent if defn is not None else (240, 236, 255)
+        bubble_y = max(4, top_y - max(2, sh // 12))
+        draw_speech_bubble_icon(canvas, cx, bubble_y, scale=max(1, sh // 48), accent=accent)
 
 
 def render_stage_frame(
@@ -138,6 +157,7 @@ def render_stage_frame(
     height: int,
     t: float,
     particles: Optional[ParticleSystem] = None,
+    chatter_icons: bool = False,
 ) -> np.ndarray:
     """Render all selected characters and world VFX on one full-bleed animated stage."""
     canvas = render_backdrop(scene_id, height, width, t)
@@ -159,7 +179,8 @@ def render_stage_frame(
 
     for agent in sorted(agents, key=lambda a: a.depth):
         _render_agent_into_canvas(
-            canvas, agent, base_sprite_h, horizon_y, floor_span, width, height, t
+            canvas, agent, base_sprite_h, horizon_y, floor_span, width, height, t,
+            chatter_icons=chatter_icons,
         )
 
     # Scene foreground (framing + weather) sits in front of the characters.
@@ -276,3 +297,40 @@ def render_grid_frame(
             canvas[y0, :] = np.array([18, 16, 36], dtype=np.uint8)
 
     return canvas
+
+
+def chatter_overlays(
+    agents: List[CharacterAgent],
+    canvas_w: int,
+    canvas_h: int,
+    cols: int,
+    rows: int,
+) -> List[Tuple[int, int, str, Tuple[int, int, int], Optional[Tuple[int, int, int]]]]:
+    """Speech-bubble text overlays (terminal cells) above each chatting agent on the stage.
+
+    The stage canvas fills the terminal, so canvas pixels map linearly onto cells. Bubbles
+    are pushed apart so neighbours never overlap on the same row.
+    """
+    from anime_stage import roster
+
+    out = []
+    taken: Dict[int, List[Tuple[int, int]]] = {}
+    for agent in sorted(agents, key=lambda a: a.x):
+        if not agent.chatter or agent.bubble_px is None or canvas_w <= 0 or canvas_h <= 0:
+            continue
+        px, py = agent.bubble_px
+        text = f" {agent.chatter} "
+        if len(text) > cols:
+            continue
+        col = int(px * cols / canvas_w) - len(text) // 2
+        col = max(0, min(cols - len(text), col))
+        row = max(0, int(py * rows / canvas_h) - 2)
+        # Bump upward until this row segment is free.
+        while row > 0 and any(not (col + len(text) < c0 or col > c1) for c0, c1 in taken.get(row, [])):
+            row -= 1
+        taken.setdefault(row, []).append((col, col + len(text)))
+        defn = roster.get(agent.spec.id)
+        accent = defn.accent if defn is not None else (240, 236, 255)
+        bg = tuple(int(c * 0.35 + 250 * 0.65) for c in accent)
+        out.append((row, col, text, (30, 22, 48), bg))
+    return out

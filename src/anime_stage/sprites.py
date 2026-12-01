@@ -285,3 +285,46 @@ def draw_emote(canvas_rgb: np.ndarray, kind: str, cx: int, cy: int, scale: int =
                 base[ry, rx] = outline
     sprite = np.repeat(np.repeat(base, scale, axis=0), scale, axis=1) if scale > 1 else base
     alpha_blit(canvas_rgb, sprite, cx - (gw * scale) // 2, cy - (gh * scale) // 2)
+
+
+_BUBBLE_ICON = [
+    ".KKKKKKK.",
+    "KFFFFFFFK",
+    "KFDFFDFDK",
+    "KFFFFFFFK",
+    ".KKKKKKK.",
+    "...KK....",
+    "...K.....",
+]
+
+
+def draw_speech_bubble_icon(
+    canvas_rgb: np.ndarray,
+    cx: int,
+    cy: int,
+    scale: int = 1,
+    accent: RGB = (240, 236, 255),
+) -> None:
+    """Render a compact pixel speech-bubble icon ('...') for half-block chatter fallback."""
+    outline: RGBA = (28, 22, 46, 255)
+    fill: RGBA = (
+        int(accent[0] * 0.25 + 252 * 0.75),
+        int(accent[1] * 0.25 + 252 * 0.75),
+        int(accent[2] * 0.25 + 252 * 0.75),
+        255,
+    )
+    dot: RGBA = (52, 42, 82, 255)
+    scale = max(1, scale)
+    gh = len(_BUBBLE_ICON)
+    gw = len(_BUBBLE_ICON[0])
+    base = np.zeros((gh, gw, 4), dtype=np.uint8)
+    for ry, row in enumerate(_BUBBLE_ICON):
+        for rx, ch in enumerate(row):
+            if ch == "K":
+                base[ry, rx] = outline
+            elif ch == "F":
+                base[ry, rx] = fill
+            elif ch == "D":
+                base[ry, rx] = dot
+    sprite = np.repeat(np.repeat(base, scale, axis=0), scale, axis=1) if scale > 1 else base
+    alpha_blit(canvas_rgb, sprite, cx - (gw * scale) // 2, cy - (gh * scale) // 2)
