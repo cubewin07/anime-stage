@@ -46,7 +46,7 @@ def run_smoke_test(registry: CharacterRegistry) -> int:
             timings.append((f"{label}-{mode}", avg_ms))
             print(f"[smoke] halfblock {label} {mode:5s}: {avg_ms:5.2f} ms/frame")
 
-    # Benchmark HD Kitty Graphics renderer (~520px wide canvas).
+    # Benchmark HD Kitty Graphics renderer (320px virtual canvas, zlib RGB transport).
     kitty_renderer = KittyGraphicsRenderer()
     k_cols, k_rows = 100, 35
     kx_w, kx_h = kitty_renderer.preferred_canvas_size(k_cols, k_rows)
@@ -62,7 +62,7 @@ def run_smoke_test(registry: CharacterRegistry) -> int:
             else:
                 frame = render_grid_frame(specs[:4], "cyber", kx_w, kx_h, t, special_timer=1.0)
             ansi = kitty_renderer.render_to_ansi(frame, cols=k_cols, rows=k_rows)
-            assert "\x1b_Ga=T,f=100" in ansi
+            assert "\x1b_Ga=T,f=" in ansi
         avg_ms = (time.perf_counter() - t0) * 1000.0 / 10.0
         timings.append((f"kitty-{mode}", avg_ms))
         print(f"[smoke] kitty {kx_w}x{kx_h} {mode:5s}: {avg_ms:5.2f} ms/frame")
