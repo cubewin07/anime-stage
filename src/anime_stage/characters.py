@@ -309,15 +309,16 @@ class CharacterAgent:
         """Spawn evenly spread agents with varied initial actions & staggered phases."""
         rng = rng or random.Random(42)
         n = max(1, len(specs))
+        span = min(0.84, 0.28 * (n - 1))
         starter_actions = ("signature", "dance", "walk", "jump", "wave", "idle")
         agents: List[CharacterAgent] = []
         for idx, spec in enumerate(specs):
-            base_x = 0.5 if confined else (idx + 0.5) / n
-            depth = 0.5 if confined else 0.35 + ((idx % 3) * 0.25)
+            base_x = 0.5 if (confined or n == 1) else (0.5 - span * 0.5 + span * (idx / (n - 1)))
+            depth = 0.5 if confined else (0.38 if idx % 2 == 0 else 0.80)
             facing = 1 if idx % 2 == 0 else -1
             agent = cls(
                 spec=spec,
-                x=max(0.10, min(0.90, base_x)),
+                x=max(0.08, min(0.92, base_x)),
                 depth=depth,
                 facing=facing,
                 phase=idx * 0.85,

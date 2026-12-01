@@ -96,7 +96,8 @@ def _render_agent_into_canvas(
     light: Light = NEUTRAL_LIGHT,
 ) -> None:
     """Render an agent's pixel contact shadow, afterimages, animated sprite, and emote."""
-    depth_scale = 0.90 + agent.depth * 0.16
+    # Two discrete depth tiers keep at most 2 sprite sizes on screen at once.
+    depth_scale = 0.90 if agent.depth < 0.60 else 1.06
     raw_h = max(12, min(height - 2, int(round(base_sprite_h * depth_scale))))
     sprite_h = (
         snap_pixel_sprite_height(raw_h, height - 2)
@@ -181,7 +182,7 @@ def render_stage_frame(
 
     meta = SCENES.get(scene_id, SCENES["sakura"])
     n = len(agents)
-    scale_factor = 0.58 if n <= 3 else max(0.36, 0.56 - (n - 3) * 0.05)
+    scale_factor = 0.58 if n <= 3 else max(0.34, 0.56 - (n - 3) * 0.04)
     base_sprite_h = max(14, int(round(height * scale_factor)))
     horizon_y = int(height * meta.ground_ratio)
     floor_span = max(2, height - horizon_y - 3)
@@ -337,10 +338,13 @@ def chatter_overlays(
             continue
         col = int(px * cols / canvas_w) - len(text) // 2
         col = max(0, min(cols - len(text), col))
-        row = max(0, int(py * rows / canvas_h) - 2)
-        # Bump upward until this row segment is free.
-        while row > 0 and any(not (col + len(text) < c0 or col > c1) for c0, c1 in taken.get(row, [])):
+        start_row = max(0, int(py * rows / canvas_h) - 2)
+        row = start_row
+        # Bump upward until this row segment is free so bubbles never overlap.
+        while row >= 0 and any(not (col + len(text) <= c0 or col >= c1) for c0, c1 in taken.get(row, [])):
             row -= 1
+        if row < 0:
+            continue
         taken.setdefault(row, []).append((col, col + len(text)))
         defn = roster.get(agent.spec.id)
         accent = defn.accent if defn is not None else (240, 236, 255)
