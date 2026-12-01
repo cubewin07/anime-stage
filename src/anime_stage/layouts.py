@@ -9,7 +9,7 @@ import numpy as np
 
 from anime_stage.characters import AFTERIMAGE_TINTS, CharacterAgent, CharacterSpec
 from anime_stage.particles import ParticleSystem
-from anime_stage.scenes import SCENES, render_scene
+from anime_stage.scenes import SCENES, draw_foreground, render_backdrop, render_scene
 from anime_stage.sprites import BASE_H, alpha_blit, alpha_blit_tinted, cover_crop_resize, draw_emote
 
 _STATELESS_GRID_ACTIONS = ("dance", "signature", "jump", "walk", "wave")
@@ -140,11 +140,12 @@ def render_stage_frame(
     particles: Optional[ParticleSystem] = None,
 ) -> np.ndarray:
     """Render all selected characters and world VFX on one full-bleed animated stage."""
-    canvas = render_scene(scene_id, height, width, t)
+    canvas = render_backdrop(scene_id, height, width, t)
     if particles is not None:
         particles.render(canvas, layer="bg")
 
     if not agents:
+        draw_foreground(scene_id, canvas, t)
         if particles is not None:
             particles.render(canvas, layer="fg")
         return canvas
@@ -161,6 +162,8 @@ def render_stage_frame(
             canvas, agent, base_sprite_h, horizon_y, floor_span, width, height, t
         )
 
+    # Scene foreground (framing + weather) sits in front of the characters.
+    draw_foreground(scene_id, canvas, t)
     if particles is not None:
         particles.render(canvas, layer="fg")
     return canvas
@@ -210,7 +213,7 @@ def render_grid_frame(
                 panel = cover_crop_resize(raw, cell_w, cell_h)
             else:
                 panel_scene = spec.default_scene if count > 1 else scene_id
-                panel = render_scene(panel_scene, cell_h, cell_w, local_t)
+                panel = render_backdrop(panel_scene, cell_h, cell_w, local_t)
                 meta = SCENES.get(panel_scene, SCENES["sakura"])
 
                 if panel_agents is not None and cur_idx < len(panel_agents):
@@ -227,6 +230,7 @@ def render_grid_frame(
                     _render_agent_into_canvas(
                         panel, p_agent, desired_h, horizon_y, 2, cell_w, cell_h, t
                     )
+                    draw_foreground(panel_scene, panel, local_t)
                     if p_part is not None:
                         p_part.render(panel, layer="fg")
                 else:
@@ -262,6 +266,7 @@ def render_grid_frame(
                         intensity=0.28,
                     )
                     alpha_blit(panel, sprite, (cell_w - sw) // 2, foot_y - jump_lift - sh + 1)
+                    draw_foreground(panel_scene, panel, local_t)
 
             canvas[y0:y1, x0:x1] = panel
 

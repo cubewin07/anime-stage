@@ -1,14 +1,13 @@
-"""Tests for HalfBlockRenderer, KittyGraphicsRenderer, detection, and animated scenes."""
+"""Tests for HalfBlockRenderer, KittyGraphicsRenderer and detection (scenes: test_scenes.py)."""
 
 from __future__ import annotations
 
 import base64
 import time
 
-import numpy as np
 import pytest
 
-from anime_stage.scenes import SCENE_ORDER, SCENES, render_scene
+from anime_stage.scenes import render_scene
 from anime_stage.terminal import (
     HalfBlockRenderer,
     KittyGraphicsRenderer,
@@ -97,14 +96,3 @@ def test_half_block_renderer_overlays_and_performance() -> None:
             assert "Anime Stage" in out
     elapsed_ms = (time.perf_counter() - t0) * 1000.0 / 10.0
     assert elapsed_ms < 25.0, f"Average render+scene time too slow: {elapsed_ms:.2f}ms"
-
-
-def test_all_scenes_animate_and_fill_canvas() -> None:
-    assert len(SCENE_ORDER) == 5
-    for scene_id in SCENE_ORDER:
-        assert scene_id in SCENES
-        f0 = render_scene(scene_id, 48, 80, 0.0)
-        f1 = render_scene(scene_id, 48, 80, 1.25)
-        assert f0.shape == (48, 80, 3)
-        assert f0.dtype == np.uint8
-        assert not np.array_equal(f0, f1), f"Scene {scene_id} did not animate between t=0 and t=1.25"
