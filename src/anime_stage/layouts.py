@@ -8,6 +8,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 
 from anime_stage.characters import AFTERIMAGE_TINTS, CharacterAgent, CharacterSpec
+from anime_stage.engine.palette import NEUTRAL_LIGHT, Light
 from anime_stage.particles import ParticleSystem
 from anime_stage.scenes import SCENES, draw_foreground, render_backdrop, render_scene
 from anime_stage.sprites import (
@@ -20,6 +21,12 @@ from anime_stage.sprites import (
 )
 
 _STATELESS_GRID_ACTIONS = ("dance", "signature", "jump", "walk", "wave")
+
+
+def scene_light(scene_id: str) -> Light:
+    """Build character rim + ambient Light from the active scene's metadata."""
+    meta = SCENES.get(scene_id, SCENES["sakura"])
+    return Light(key=meta.key_light, direction=meta.light_dir, ambient=meta.ambient)
 
 
 def snap_pixel_sprite_height(desired_h: int, max_h: int) -> int:
@@ -86,6 +93,7 @@ def _render_agent_into_canvas(
     height: int,
     t: float,
     chatter_icons: bool = False,
+    light: Light = NEUTRAL_LIGHT,
 ) -> None:
     """Render an agent's pixel contact shadow, afterimages, animated sprite, and emote."""
     depth_scale = 0.90 + agent.depth * 0.16
@@ -109,6 +117,7 @@ def _render_agent_into_canvas(
         squash_y=agent.squash_y,
         expression=agent.face,
         sway=agent.sway,
+        light=light,
     )
     sh, sw = sprite.shape[:2]
     cx = int(round(agent.x * width))
@@ -177,10 +186,12 @@ def render_stage_frame(
     horizon_y = int(height * meta.ground_ratio)
     floor_span = max(2, height - horizon_y - 3)
 
+    light = scene_light(scene_id)
     for agent in sorted(agents, key=lambda a: a.depth):
         _render_agent_into_canvas(
             canvas, agent, base_sprite_h, horizon_y, floor_span, width, height, t,
             chatter_icons=chatter_icons,
+            light=light,
         )
 
     # Scene foreground (framing + weather) sits in front of the characters.
@@ -236,6 +247,7 @@ def render_grid_frame(
                 panel_scene = spec.default_scene if count > 1 else scene_id
                 panel = render_backdrop(panel_scene, cell_h, cell_w, local_t)
                 meta = SCENES.get(panel_scene, SCENES["sakura"])
+                light = scene_light(panel_scene)
 
                 if panel_agents is not None and cur_idx < len(panel_agents):
                     p_agent = panel_agents[cur_idx]
@@ -249,7 +261,7 @@ def render_grid_frame(
                     desired_h = max(12, int(round(cell_h * 0.62)))
                     horizon_y = min(cell_h - 3, int(round(cell_h * (meta.ground_ratio + 0.12))))
                     _render_agent_into_canvas(
-                        panel, p_agent, desired_h, horizon_y, 2, cell_w, cell_h, t
+                        panel, p_agent, desired_h, horizon_y, 2, cell_w, cell_h, t, light=light
                     )
                     draw_foreground(panel_scene, panel, local_t)
                     if p_part is not None:
@@ -270,6 +282,7 @@ def render_grid_frame(
                         special=special_amt,
                         facing=1 if (idx % 2 == 1) else -1,
                         action=cycle_act,
+                        light=light,
                     )
                     sh, sw = sprite.shape[:2]
                     foot_y = min(cell_h - 3, int(round(cell_h * (meta.ground_ratio + 0.14))))

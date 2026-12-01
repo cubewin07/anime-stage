@@ -9,7 +9,7 @@ from typing import List, Optional, Protocol, Set
 import numpy as np
 
 from anime_stage.characters import CharacterRegistry, CharacterSpec
-from anime_stage.layouts import _draw_ground_shadow, snap_pixel_sprite_height
+from anime_stage.layouts import _draw_ground_shadow, scene_light, snap_pixel_sprite_height
 from anime_stage.scenes import SCENE_ORDER, SCENES, render_scene
 from anime_stage.sprites import alpha_blit, cover_crop_resize
 from anime_stage.terminal import Overlay, TerminalSession, get_size, read_key
@@ -105,6 +105,7 @@ def _render_picker_canvas(
                 special=0.0,
                 facing=1,
                 action=preview_action,
+                light=scene_light(preview_scene),
             )
             sh, sw = sprite.shape[:2]
             meta = SCENES.get(preview_scene, SCENES["sakura"])

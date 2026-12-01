@@ -90,9 +90,19 @@ def render_builtin_sprite(
     """Render a crisp NEAREST-scaled RGBA hi-bit sprite at roughly `target_h` pixels."""
     req_h = max(8, int(target_h))
     mip = 1 if req_h < BASE_H else 0
+    sprite_light = (
+        light
+        if facing >= 0
+        else Light(
+            key=light.key,
+            direction=-light.direction,
+            ambient=light.ambient,
+            rim_strength=light.rim_strength,
+        )
+    )
     native = render_native_sprite(
         char_id, t, walking=walking, special=special, action=action, action_progress=action_progress,
-        expression=expression, sway=sway, light=light, mip=mip,
+        expression=expression, sway=sway, light=sprite_light, mip=mip,
     )
     if facing < 0:
         native = native[:, ::-1]

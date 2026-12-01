@@ -13,6 +13,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 
 from anime_stage.brain import Brain, pick_interaction
+from anime_stage.engine.palette import NEUTRAL_LIGHT, Light
 from anime_stage.particles import ParticleSystem
 from anime_stage.sprites import render_builtin_sprite, scale_rgba_to_height
 
@@ -150,6 +151,7 @@ class CharacterSpec:
         squash_y: float = 1.0,
         expression: Optional[str] = None,
         sway: int = 0,
+        light: Optional[Light] = None,
     ) -> np.ndarray:
         """Render character as an RGBA sprite scaled to target_h."""
         if self.kind == "builtin":
@@ -166,6 +168,7 @@ class CharacterSpec:
                 squash_y=squash_y,
                 expression=expression,
                 sway=sway,
+                light=light or NEUTRAL_LIGHT,
             )
         frame = self.sample_custom_frame(t)
         return scale_rgba_to_height(
