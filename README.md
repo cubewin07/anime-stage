@@ -6,20 +6,26 @@ Launch it in an unused terminal pane, pick one or multiple retro pixel-art anime
 
 ## Features
 
-- **16-Bit Retro Pixel-Art Engine:** Hand-crafted `32×32` SNES/GBA-style animated anime sprites, layered and lit pixel backdrops, crisp pixel VFX, and exact integer nearest-neighbor scaling (zero mixels, zero blurry smoothing).
-- **Retro Kitty Pixel Grid + TrueColor Half-Block Fallback:** Automatically uses **Kitty Graphics Protocol** in **Herdr**, **Ghostty**, **Kitty**, and **WezTerm** (`--renderer auto`), rendering on a unified `192px` virtual pixel grid upscaled `3× NEAREST` (with optional CRT scanlines via `c` / `--scanlines`), or fall back to crisp 24-bit Unicode half-blocks (`▀`) everywhere else (`g` to toggle live).
-- **Interactive Multi-Select Picker:** Browse all built-in and custom characters, toggle as many as you want with `Space`, and watch a **live animated preview** cycling through poses before launching.
-- **Expressive Multi-Frame Poses & World-Space VFX:** True frame-by-frame pixel sprite animation across 9 actions—**walk cycles**, **jumps** with squash-and-stretch physics, **dashes** with tinted afterimages, **rhythm dances**, **waves**, **naps** with floating `Zzz`, **signature moves** (foxfire, neon DJ decks, lightning katana slashes, star runes, plasma beam sabers, royal slime crown sparkles), and **paired social interactions**.
+- **Hi-Bit 64×64 Layered Pixel-Art Rig:** Multi-bone skeletons with hue-shifted material ramps, automatic selective outlines (sel-out), scene key-light rim highlights, breathing, blinking, secondary-motion sway, and crisp integer nearest-neighbor scaling.
+- **Retro Kitty Pixel Grid + TrueColor Half-Block Fallback:** Automatically uses **Kitty Graphics Protocol** in **Herdr**, **Ghostty**, **Kitty**, and **WezTerm** (`--renderer auto`), rendering on a `320px` virtual pixel canvas with dynamic integer upscaling from the terminal's pixel size and zlib raw RGB transport (plus optional CRT scanlines via `c` / `--scanlines`), or falls back to 24-bit Unicode half-blocks (`▀`) using a pixel-art-aware ½× downsampler (`g` to toggle live).
+- **Interactive Multi-Select Picker:** Browse all 12 built-in and custom characters with scrolling, view personality traits and quirks, toggle as many as you want with `Space`, and watch a **live animated preview** cycling through quirks, signatures, and emotes before launching.
+- **Personality AI, Relationships & Chatter:** Each character has traits (`energy`, `sociability`, `playfulness`, `focus`, `shyness`), drifting needs, moods, pair-specific interactions (spars, tea time, concerts, chases, and more), and speech-bubble chatter (`t` to toggle), alongside jump/dash physics, afterimages, and world-space VFX across 10 actions.
 - **Two Full-Screen Layout Modes:**
-  - **Stage Mode:** All selected characters share one animated pixel backdrop with subtle pixel contact shadows, afterimages, and world VFX; rain, petals and foreground framing draw in front of the characters.
+  - **Stage Mode:** All selected characters share one animated pixel backdrop with subtle pixel contact shadows, afterimages, speech bubbles, and world VFX; rain, petals, and foreground framing draw in front of the characters.
   - **Grid Mode:** Automatically tiles 100% of the terminal into an edge-to-edge split mosaic so every selected character owns an animated full-bleed panel.
-- **6 Hand-Crafted 32×32 Pixel Characters:**
+- **12 Original 64×64 Pixel Characters:**
   - `kitsune` — **Sakura Kitsune**: Shrine maiden with twitching fox ears, swaying tail & glowing foxfire
   - `neko` — **Neko Hacker**: Cyberpunk twin-tail DJ with holographic decks, neon EQ bars & beats
   - `ronin` — **Storm Ronin**: Lightning iaijutsu swordsman with a billowing crimson scarf & cyan katana arc
-  - `witch` — **Starlight Witch**: Pointed-hat magical girl with lavender locks, star staff & golden runes
-  - `mecha` — **Chibi Mecha**: Classic super-robot with golden V-fin, jet boosters & emerald beam saber
+  - `witch` — **Starlight Witch**: Pointed-hat magical girl with lavender locks, floating grimoire, star staff & runes
+  - `mecha` — **Chibi Mecha**: Classic super-robot with golden V-fin, jet boosters & plasma beam saber
   - `slime` — **King Slime**: Classic RPG crystal-blue slime crowned with jeweled gold & sparkling bounce
+  - `oni` — **Taiko Oni**: Horned festival taiko drummer in a happi coat with spinning drumsticks & shockwave rings
+  - `idol` — **Starlight Idol**: Twin-bun pop idol with star mic, spotlight & heart rain
+  - `yurei` — **Lantern Yurei**: Shy floating ghost girl with a pale hitodama lantern & wisp swirl
+  - `tengu` — **Crow Tengu**: Mountain tengu with crow wings, leaf fan & feather storm
+  - `ninja` — **Shadow Ninja**: Scarf shinobi with twin kunai & smoke-bomb blitz
+  - `dragon` — **Pocket Dragon**: Quadruped jade dragon whelp who chases its tail & breathes bubble-fire
 - **8 Layered, Lit Backdrops:** static layers (sky, far/mid parallax, ground) are painted once per size and cached; only stars, glows and weather animate each frame. Each scene exports a key-light colour, direction and ambient tint for character lighting.
   - `sakura` — *Sakura Twilight*: dusk sky, hazy peaks, blossom trees, stone lanterns & drifting petals
   - `cyber` — *Cyber Rain*: neon-signed towers, rain, puddle ripples & wet street reflections
@@ -53,7 +59,7 @@ Or launch directly from the command line:
 # Pick specific characters in Stage mode with optional CRT scanlines
 anime-stage --chars kitsune,ronin,neko --mode stage --scene sakura --scanlines
 
-# Tile all 6 characters edge-to-edge in Grid mode
+# Tile all 12 characters edge-to-edge in Grid mode
 anime-stage --all --mode grid
 
 # Launch 3 random characters
@@ -104,6 +110,7 @@ Custom characters are stored in `~/.config/anime-stage/custom/` (overridable via
 | `g` | Toggle Retro Kitty Pixel vs. Half-Block renderer |
 | `c` | Toggle retro CRT scanlines (Kitty mode) |
 | `r` | Randomize active characters |
+| `t` | Toggle character speech-bubble chatter |
 | `+` / `-` | Adjust animation speed |
 | `?` | Toggle corner keybind overlay |
 | `q` / `Esc` / `Ctrl-C` | Exit and restore terminal |

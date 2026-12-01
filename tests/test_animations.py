@@ -6,11 +6,17 @@ import random
 
 import numpy as np
 
+from anime_stage import roster
 from anime_stage.characters import (
     BUILTIN_SPECS,
     CharacterAgent,
+    emit_character_vfx,
     update_agent_interactions,
 )
+from anime_stage.engine.character import RenderState
+from anime_stage.engine.face import EXPRESSIONS
+from anime_stage.engine.palette import NEUTRAL_LIGHT
+from anime_stage.layouts import scene_light
 from anime_stage.particles import ParticleSystem
 from anime_stage.sprites import ACTIONS, BASE_H, BASE_W, render_builtin_sprite, render_native_sprite
 
@@ -112,3 +118,48 @@ def test_social_interaction_triggers_paired_actions_and_emotes() -> None:
     assert a.action in ("wave", "jump", "dance", "dash")
     assert b.action in ("wave", "jump", "dance")
     assert len(particles.particles) > 0
+
+
+def test_all_12_characters_actions_expressions_and_mip_outline() -> None:
+    assert len(BUILTIN_SPECS) == 12
+    for spec in BUILTIN_SPECS:
+        defn = roster.get(spec.id)
+        assert defn is not None
+        rig = defn.rig()
+        for act in ACTIONS:
+            spr = rig.render(RenderState(action=act, t=0.25, progress=0.45, blink_seed=0.5))
+            assert spr.shape == (64, 64, 4) and np.any(spr[:, :, 3] > 0), f"{spec.id} {act}"
+        for expr in EXPRESSIONS:
+            spr = rig.render(RenderState(action="idle", t=0.6, expression=expr, blink_seed=0.9))
+            assert spr.shape == (64, 64, 4) and np.any(spr[:, :, 3] > 0), f"{spec.id} {expr}"
+        mip = render_native_sprite(spec.id, t=0.1, action="idle", mip=1)
+        opaque = mip[:, :, 3] == 255
+        interior = opaque.copy()
+        interior[1:-1, 1:-1] &= opaque[:-2, 1:-1] & opaque[2:, 1:-1] & opaque[1:-1, :-2] & opaque[1:-1, 2:]
+        border = opaque & ~interior
+        rgb = mip[:, :, :3].astype(np.float32).mean(axis=2)
+        assert border.any() and interior.any()
+        assert rgb[border].mean() < rgb[interior].mean(), f"{spec.id} mip lost darker outline"
+
+
+def test_lighting_changes_sprite_rgb() -> None:
+    neutral = render_native_sprite("kitsune", t=0.1, action="idle", light=NEUTRAL_LIGHT)
+    cyber = render_native_sprite("kitsune", t=0.1, action="idle", light=scene_light("cyber"))
+    beach = render_native_sprite("kitsune", t=0.1, action="idle", light=scene_light("beach"))
+    assert not np.array_equal(neutral, cyber)
+    assert not np.array_equal(cyber, beach)
+
+
+def test_all_character_particle_emitters_render_and_expire() -> None:
+    for spec in BUILTIN_SPECS:
+        ps = ParticleSystem()
+        emit_character_vfx(spec.id, 0.5, 0.8, facing=1, particles=ps, burst=True)
+        assert len(ps.particles) > 0, f"{spec.id} emitted no particles"
+        canvas = np.zeros((96, 160, 3), dtype=np.uint8)
+        before = canvas.copy()
+        ps.render(canvas, layer="bg")
+        ps.render(canvas, layer="fg")
+        assert not np.array_equal(before, canvas), f"{spec.id} particles did not draw"
+        for _ in range(40):
+            ps.step(0.1)
+        assert len(ps.particles) == 0
