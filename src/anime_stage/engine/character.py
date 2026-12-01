@@ -50,6 +50,8 @@ class CharacterRig:
     sway_bones: Mapping[str, float] = field(default_factory=dict)  # bone -> sway gain
     action_alias: Mapping[str, str] = field(default_factory=dict)
     ground_snap: bool = True
+    default_expression: str = "neutral"
+    z_overrides: Mapping[str, int] = field(default_factory=dict)
     cache: LRUCache = field(default_factory=lambda: LRUCache(maxsize=768))
 
     # ------------------------------------------------------------ resolution
@@ -71,7 +73,7 @@ class CharacterRig:
         return self.clips.get(name) or self.clips["idle"]
 
     def face_for(self, state: RenderState, clip: Clip) -> Expression:
-        name = state.expression or clip.expression or "neutral"
+        name = state.expression or clip.expression or self.default_expression
         return expression(name)
 
     # ------------------------------------------------------------ posing
@@ -122,7 +124,7 @@ class CharacterRig:
                 dy=key.dy if key else 0,
                 part=None if (hidden or part_name is None) else part_name,
                 flip=flip,
-                z=key.z if key else None,
+                z=key.z if (key is not None and key.z is not None) else self.z_overrides.get(b.name),
             )
         return Pose(bones=bones, root=root)
 

@@ -1,0 +1,165 @@
+// Chibi Mecha — pocket super-robot: white & blue armour, gold V-fin, LED visor, jet pack, beam saber.
+[legend]
+q = armor:1; a = armor:2; A = armor:3
+b = blue:2; B = blue:3; n = blue:1
+k = red:2; K = red:3
+y = metal:1; Y = metal:2
+V = visor:1; W = visor:2
+e = led:2; E = led:4
+c = core:2; C = core:4
+g = gold:1; G = gold:2; H = gold:4
+f = flame:2; F = flame:4
+x = beam:2; X = beam:4
+
+// Helmet replaces the face; LED eyes sit in the visor band.
+[part mecha.head.base pivot=11,17 anchor.eyes=11,8 anchor.hat=11,1 anchor.fx=20,2 anchor.hb=11,0 anchor.hf=11,0 anchor.mouth=11,14 anchor.cheek=11,11 mirror=x]
+....aaaaaaa
+..aaAAAAAAA
+.aAAAAAAAAA
+.aAAAAAAAAA
+aaAAAAAAAAk
+aaAAAAAAAAk
+qaaaaaaaaaa
+qbbbbbbbbbb
+qbVVVVVVVVV
+qbVVWVVVVVV
+qbVVVVVVVVV
+qbVVVVVVVVV
+qbbbbbbbbbb
+qqaaaaaAAAA
+.qaayyaaAAA
+.qaayyaaaAA
+..qaaaaaaaa
+...qqqqqqqq
+
+[part mecha.eyes.open pivot=7,0 line=0 mirror=x]
+.......
+.eeee..
+.eEEe..
+.eeee..
+
+[part mecha.eyes.half pivot=7,0 line=0 mirror=x]
+.......
+.......
+.eEEe..
+.eeee..
+
+[part mecha.eyes.closed pivot=7,0 line=0 mirror=x]
+.......
+.......
+.......
+.eeee..
+
+[part mecha.eyes.happy pivot=7,0 line=0 mirror=x]
+.......
+..ee...
+.e..e..
+.......
+
+[part mecha.eyes.wide pivot=7,0 line=0 mirror=x]
+.eeee..
+eEEEEe.
+eEEEEe.
+.eeee..
+
+[part mecha.eyes.angry pivot=7,0 line=0 mirror=x]
+.......
+ee.....
+.eeE...
+..eee..
+
+[part mecha.eyes.star pivot=7,0 line=0 mirror=x]
+...e...
+..eEe..
+.eEEEe.
+..eEe..
+
+[part mecha.eyes.focused pivot=7,0 line=0 mirror=x]
+.......
+.eeeee.
+.EEEEE.
+.......
+
+// Gold V-fin with a red crest gem.
+[part mecha.hat.base pivot=11,8 mirror=x]
+G..........
+GG.........
+.GG........
+..GG.......
+...GGG.....
+....GGGH...
+.....GGGHkk
+.......GGkK
+........ggg
+
+// Armoured chest with glowing core, red waist, hip plates.
+[part mecha.torso.base pivot=7,16 anchor.neck=7,1 anchor.sh_l=1,3 anchor.sh_r=12,3 anchor.hip_l=4,13 anchor.hip_r=9,13 anchor.tail=7,13 anchor.back=7,3 anchor.chest=7,6 mirror=x]
+......y
+......Y
+..aaaaa
+.aAAAbb
+aaAAbbB
+aaAbbcC
+qaAbbcC
+qaaabbb
+.qaaaaa
+.kkkkkK
+.yyyyyy
+aaaaaAA
+aaaAaAA
+qaaAaaA
+qqaaqaa
+.qq.qqq
+.......
+
+[part mecha.back.base pivot=10,0 mirror=x]
+....yyyyyy
+...yYYYYYY
+qq.yYYYYYY
+qaaYYYYYYY
+qaAYYYYYYY
+qaAYYYYYYY
+qaaYYYYYYY
+.yy.yYYYYY
+.yy.......
+
+[part mecha.back.boost pivot=10,0 mirror=x base=mecha.back.base]
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+.fF.......
+.FF.......
+.fF.......
+..f.......
+
+[part mecha.prop.saber pivot=1,22]
+.X.
+xXx
+xXx
+xXx
+xXx
+xXx
+xXx
+xXx
+xXx
+xXx
+xXx
+xXx
+xXx
+xXx
+xXx
+xXx
+xXx
+xXx
+xXx
+.x.
+GHG
+.y.
+.Y.
+.y.

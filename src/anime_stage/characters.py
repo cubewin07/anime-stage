@@ -154,44 +154,16 @@ class CharacterSpec:
         )
 
 
-BUILTIN_SPECS: List[CharacterSpec] = [
-    CharacterSpec(
-        id="kitsune",
-        name="Sakura Kitsune",
-        tagline="Shrine fox maiden with swaying tail, foxfire & fan dance",
-        default_scene="sakura",
-    ),
-    CharacterSpec(
-        id="neko",
-        name="Neko Hacker",
-        tagline="Cyberpunk catgirl DJing with holographic decks & EQ beats",
-        default_scene="cyber",
-    ),
-    CharacterSpec(
-        id="ronin",
-        name="Storm Ronin",
-        tagline="Lightning iaijutsu swordsman with streaming crimson scarf",
-        default_scene="rooftop",
-    ),
-    CharacterSpec(
-        id="witch",
-        name="Starlight Witch",
-        tagline="Levitating magical girl casting glowing runes & starfall",
-        default_scene="rooftop",
-    ),
-    CharacterSpec(
-        id="mecha",
-        name="Chibi Mecha",
-        tagline="Jet-boosting guardian with visor beam & energy barrier",
-        default_scene="cyber",
-    ),
-    CharacterSpec(
-        id="slime",
-        name="Slime & Kodama",
-        tagline="Squishy bouncing isekai slime & playful forest spirit",
-        default_scene="shrine",
-    ),
-]
+def _builtin_specs() -> List[CharacterSpec]:
+    from anime_stage import roster
+
+    return [
+        CharacterSpec(id=d.id, name=d.name, tagline=d.tagline, default_scene=d.home_scene)
+        for d in roster.all_defs()
+    ]
+
+
+BUILTIN_SPECS: List[CharacterSpec] = _builtin_specs()
 
 
 class CharacterRegistry:

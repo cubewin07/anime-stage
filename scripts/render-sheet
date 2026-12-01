@@ -1,0 +1,66 @@
+#!/usr/bin/env -S uv run python
+"""Dev tool: render a contact sheet of roster characters x actions (+ expressions, mips).
+
+Usage: scripts/render-sheet OUT.png [char_id ...] [--scale N] [--expressions]
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+import numpy as np
+from PIL import Image
+
+from anime_stage import roster
+from anime_stage.engine.character import RenderState
+from anime_stage.engine.face import EXPRESSIONS
+
+ACTIONS = ["idle", "walk", "walk@0.27", "dash", "jump", "dance", "wave", "sleep", "signature", "quirk", "special"]
+
+
+def _tile(rgba: np.ndarray, size: int = 64) -> np.ndarray:
+    out = np.zeros((size, size, 4), dtype=np.uint8)
+    h, w = rgba.shape[:2]
+    out[size - h :, (size - w) // 2 : (size - w) // 2 + w] = rgba
+    return out
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("out")
+    ap.add_argument("chars", nargs="*")
+    ap.add_argument("--scale", type=int, default=3)
+    ap.add_argument("--expressions", action="store_true")
+    args = ap.parse_args(argv)
+
+    defs = [roster.get(c) for c in args.chars] if args.chars else roster.all_defs()
+    rows = []
+    for d in defs:
+        if d is None:
+            continue
+        rig = d.rig()
+        tiles = []
+        for a in ACTIONS:
+            name, _, at = a.partition("@")
+            t = float(at) if at else 0.0
+            tiles.append(_tile(rig.render(RenderState(action=name, t=t, progress=0.45, blink_seed=0.5))))
+        tiles.append(_tile(rig.render(RenderState(t=0.0), mip=1)))
+        rows.append(np.concatenate(tiles, axis=1))
+        if args.expressions:
+            et = [_tile(rig.render(RenderState(t=0.6, expression=e, blink_seed=0.9))) for e in EXPRESSIONS]
+            et += [np.zeros_like(et[0])] * max(0, len(tiles) - len(et))
+            rows.append(np.concatenate(et[: len(tiles)], axis=1))
+    sheet = np.concatenate(rows, axis=0)
+    yy, xx = np.indices(sheet.shape[:2])
+    bg = np.where((((yy // 8) + (xx // 8)) % 2 == 0)[..., None], (66, 70, 98), (76, 80, 110)).astype(np.float32)
+    a = sheet[..., 3:].astype(np.float32) / 255.0
+    rgb = (sheet[..., :3] * a + bg * (1 - a)).astype(np.uint8)
+    img = Image.fromarray(rgb)
+    img.resize((img.width * args.scale, img.height * args.scale), Image.NEAREST).save(args.out)
+    print(f"wrote {args.out} ({len(rows)} rows)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

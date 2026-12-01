@@ -17,7 +17,7 @@ from anime_stage.sprites import render_builtin_sprite
 
 
 def test_all_builtin_characters_animate_and_trigger_special() -> None:
-    assert len(BUILTIN_SPECS) == 6
+    assert len(BUILTIN_SPECS) >= 6
     for spec in BUILTIN_SPECS:
         s0 = render_builtin_sprite(spec.id, target_h=48, t=0.0, walking=False, special=0.0)
         s1 = render_builtin_sprite(spec.id, target_h=48, t=0.65, walking=True, special=0.0)

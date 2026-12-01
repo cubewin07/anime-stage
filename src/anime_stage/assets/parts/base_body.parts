@@ -125,9 +125,9 @@ w.##...
 .......
 
 // ---------------------------------------------------------------- mouths (pivot centre)
-[part mouth.smile pivot=2,0 line=0]
-#...#
-.###.
+[part mouth.smile pivot=1,0 line=0]
+#.#
+.#.
 
 [part mouth.grin pivot=2,0 line=0]
 #####

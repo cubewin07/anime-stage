@@ -10,15 +10,15 @@ import numpy as np
 from anime_stage.characters import AFTERIMAGE_TINTS, CharacterAgent, CharacterSpec
 from anime_stage.particles import ParticleSystem
 from anime_stage.scenes import SCENES, render_scene
-from anime_stage.sprites import BASE_H, alpha_blit, alpha_blit_tinted, cover_crop_resize, draw_emote
+from anime_stage.sprites import MIP_H, alpha_blit, alpha_blit_tinted, cover_crop_resize, draw_emote
 
 _STATELESS_GRID_ACTIONS = ("dance", "signature", "jump", "walk", "wave")
 
 
 def snap_pixel_sprite_height(desired_h: int, max_h: int) -> int:
-    """Snap built-in pixel sprite height to clean integer multiples of 32 when close."""
+    """Snap built-in sprite height to clean pixel scales (32 mip, 64 native, 2x, 3x) when close."""
     desired_h = max(12, desired_h)
-    candidates = [BASE_H * k for k in range(1, 7) if BASE_H * k <= max_h]
+    candidates = [h for h in (MIP_H, MIP_H * 2, MIP_H * 4, MIP_H * 6) if h <= max_h]
     if candidates:
         best = min(candidates, key=lambda h: abs(h - desired_h))
         if desired_h * 0.65 <= best <= desired_h * 1.32:

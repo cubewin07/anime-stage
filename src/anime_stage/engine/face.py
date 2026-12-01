@@ -31,6 +31,7 @@ EXPRESSIONS: Dict[str, Expression] = {
     "sad": Expression("teary", "frown", "soft"),
     "wink": Expression("wink", "grin", "blush", blinks=False),
     "sing": Expression("happy", "open", "blush", blinks=False),
+    "calm": Expression("closed", "flat", None, None, blinks=False),
 }
 
 

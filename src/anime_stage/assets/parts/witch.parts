@@ -1,0 +1,199 @@
+// Starlight Witch — lavender-haired star witch: floppy hat, starlit cape, crystal-star staff.
+[legend]
+G = hair:0; g = hair:1; h = hair:2; H = hair:3; j = hair:4
+p = hat:1; P = hat:2; i = hat:3
+b = gold:2; B = gold:4
+q = cape:1; Q = cape:2; l = lining:2
+d = skin:1
+Y = top:0; y = top:1; t = top:2; T = top:3
+c = white:2; C = white:3
+V = bottom:0; v = bottom:1; u = bottom:2; U = bottom:3
+w = wood:2; W = wood:1
+s = star:2; S = star:4
+k = book:2; K = book:1; e = paper:3
+
+[part witch.hairf.base pivot=11,6 mirror=x]
+......ggggg
+....gghhhhh
+..gghhhhhHH
+.ghhhhhHHjH
+.ghhhhhhHHH
+ghhhhhhhhhh
+ghhhhhhhhhh
+ghhhhghhhgh
+ghhhg.ghhg.
+ghhg...gg..
+ghg........
+gh.........
+gh.........
+gh.........
+g..........
+g..........
+g..........
+
+[part witch.hairb.base pivot=15,4 mirror=x]
+......GGgggggggg
+....GGgggghhhhhh
+...Gggghhhhhhhhh
+..Ggghhhhhhhhhhh
+.GgggHhhhhhhhhhh
+.GgghHhhhhhhhhhh
+Gggghhhhhhhhhhhh
+GgggHhhhhhhhhhhh
+GgggHhhhhhhhhhhh
+Gggghhhhhhhhhhhh
+Gggghhhhhhhhhhhh
+GggghHhhhhhhhhhh
+GggghHhhhhhhhhhh
+Gggghhhhhhhhhhhh
+Gggghhhhhhhhhhhh
+Gggghhhhhhhhhhhh
+.Ggghhhhhhhhhhhh
+.Gggghhhhhhhhhhh
+.GGgghhhhhhhhhhh
+..GGgghhhhhhhhhh
+..GGgg.hhhhhhhh.
+...GG..ghh.hhh..
+...G....g...h...
+
+// Floppy pointed hat with a gold band and a star charm; the tip droops to the right.
+[part witch.hat.base pivot=14,15]
+....................pp......
+..................ppPPp.....
+................ppPPPPp.....
+...............pPPPPp.p....
+..............pPPPPp...s....
+.............pPPPPPp..sSs...
+............pPPPPPPp...s....
+...........pPPPPPiPp........
+..........pPPPPPPiPp........
+.........pPPPPPPPPiPp.......
+........pPPPPPPPPPPPPp......
+........bbbbbbbbbbbbbb......
+........bbbbBbbbbbbbbb......
+....ppppPPPPPPPPPPPPPPpppp..
+.ppPPPPPPPPPPPPPPPPPPPPPPPPp
+pPPPPPPPPPPPPPPPPPPPPPPPPPPp
+.pppppppppppppppppppppppppp.
+
+[part witch.hat.bob base=witch.hat.base]
+...................pp.......
+.................ppPPp......
+...............ppPPPPp......
+..............pPPPPp.p......
+..............pPPPp...s.....
+.............pPPPPPp.sSs....
+............pPPPPPPp..s.....
+
+// Cape behind the body (back slot); purple outside, red lining glimpsed at the hem.
+[part witch.back.base pivot=12,0 mirror=x]
+....qqqqqqqq
+..qqQQQQQQQQ
+.qQQQQQQQQQQ
+qQQQQQQQQQQQ
+qQQQQQQQQQQQ
+qQQQQQQQQQQQ
+qQQQQQQQQQQQ
+qQQQQQQQQQQQ
+qQQQQQQQQQQQ
+qQQQQQQQQQQQ
+qQQQQQQQQQQQ
+qQQQQQQQQQQQ
+qQQQQQQQQQQQ
+qQQQQQQQQQQQ
+qQQQQQQQQQQQ
+qQQQQQQQQQQQ
+qQQQQQQQQQQQ
+qqQQQQQQQQQQ
+qlQqQQqQQqQQ
+.l.q.qq.qq.q
+
+[part witch.back.swayr pivot=12,0]
+....qqqqqqqqqqqqqqqq....
+..qqQQQQQQQQQQQQQQQQqq..
+.qQQQQQQQQQQQQQQQQQQQQq.
+qQQQQQQQQQQQQQQQQQQQQQQq
+qQQQQQQQQQQQQQQQQQQQQQQq
+qQQQQQQQQQQQQQQQQQQQQQQq
+qQQQQQQQQQQQQQQQQQQQQQQQq
+qQQQQQQQQQQQQQQQQQQQQQQQq
+qQQQQQQQQQQQQQQQQQQQQQQQQq
+qQQQQQQQQQQQQQQQQQQQQQQQQq
+qQQQQQQQQQQQQQQQQQQQQQQQQq
+qQQQQQQQQQQQQQQQQQQQQQQQQQq
+qQQQQQQQQQQQQQQQQQQQQQQQQQq
+qQQQQQQQQQQQQQQQQQQQQQQQQQq
+qQQQQQQQQQQQQQQQQQQQQQQQQQQq
+qQQQQQQQQQQQQQQQQQQQQQQQQQQq
+qQQQQQQQQQQQQQQQQQQQQQQQQQQq
+qqQQQQQQQQQQQQQQQQQQQQQQQQlq
+qlQqQQqQQqQQqQQqQQqQQqQQql.q
+.l.q.qq.qq.qq.qq.qq.qq.ql...
+
+// Violet dress with white collar, gold buttons and sash.
+[part witch.torso.base pivot=7,16 anchor.neck=7,1 anchor.sh_l=1,3 anchor.sh_r=12,3 anchor.hip_l=4,13 anchor.hip_r=9,13 anchor.tail=7,13 anchor.back=7,3 anchor.chest=7,7 mirror=x]
+......d
+......d
+..tccCc
+.ttcccc
+tttTTTB
+ttttTTt
+yttTTTb
+ytttTTt
+yttttTt
+.bbbbbb
+.uuuuUu
+uuuuuUu
+uuuuuuU
+uuvuuuU
+uuvuuuU
+uvvuuvU
+vvvvvvv
+
+// Wooden staff crowned with a glowing star crystal (grip at the hand).
+[part witch.prop.base pivot=2,22]
+..s..
+.sSs.
+sSSSs
+.sSs.
+.s.s.
+..w..
+.www.
+..w..
+..W..
+..w..
+..W..
+..w..
+..W..
+..w..
+..W..
+..w..
+..W..
+..w..
+..W..
+..w..
+..W..
+..w..
+..W..
+..w..
+..W..
+..w..
+..W..
+..w..
+..W..
+..w..
+..W..
+..w..
+..W..
+..w..
+..W..
+..w..
+
+[part witch.prop.raised pivot=2,30 base=witch.prop.base]
+
+[part witch.prop.book pivot=4,3]
+KkkkkkkK
+KeeeKeeK
+KeeeKeeK
+KeeeKeeK
+KkkkkkkK
