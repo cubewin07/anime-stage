@@ -170,6 +170,8 @@ def _render_picker_canvas(
     overlays: List[Overlay] = []
     scroll_tag = f" ({cursor + 1}/{len(specs)})" if len(specs) > max_visible else ""
     title = f" ✦ ANIME STAGE — PICK CHARACTERS{scroll_tag} ✦"
+    if len(title) > split_col:
+        title = f" ✦ PICK CHARACTERS{scroll_tag} ✦"
     overlays.append((0, 0, title.ljust(split_col)[:split_col], (255, 214, 242), (34, 28, 66)))
 
     meta_line = (
