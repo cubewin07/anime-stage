@@ -1,0 +1,426 @@
+// Shared humanoid base body for the hi-bit rig (front view, 64x64 frame).
+// Right-side limbs are authored; the rig mirrors them for the left side.
+// Materials referenced: skin iris white ink mouth blush hair top trim bottom legwear shoe sleeve
+
+[legend]
+D = skin:0; d = skin:1; s = skin:2; S = skin:3
+0 = iris:0; 1 = iris:1; 2 = iris:2; 3 = iris:3; 4 = iris:4
+w = white:3; m = mouth:2; M = mouth:1; b = blush:2; B = blush:3
+G = hair:0; g = hair:1; h = hair:2; H = hair:3; j = hair:4
+Y = top:0; y = top:1; t = top:2; T = top:3
+n = trim:1; k = trim:2; K = trim:3
+V = bottom:0; v = bottom:1; u = bottom:2; U = bottom:3
+x = legwear:1; l = legwear:2; L = legwear:3
+E = shoe:0; e = shoe:1; f = shoe:2; F = shoe:3
+z = sleeve:1; c = sleeve:2; C = sleeve:3
+
+// ---------------------------------------------------------------- head
+// 20x17 face, pivot on the chin. Anchors are where the face features sit.
+[part head.base pivot=10,16 anchor.eyes=10,8 anchor.mouth=10,13 anchor.cheek=10,11 anchor.hb=10,0 anchor.hf=10,0 anchor.hat=10,-3 anchor.fx=17,2 mirror=x]
+....dddddd
+..dddddddd
+.ddsssssss
+.sssssssss
+ssssssssss
+ssssssssss
+ssssssssss
+ssssssssss
+ssssssssss
+sssssssssS
+.ssssssssS
+.sssssssss
+..ssssssss
+...sssssss
+....ssssss
+......ssss
+........ss
+
+// ---------------------------------------------------------------- eyes (14x6, pivot top-centre)
+[part eyes.open pivot=7,0 line=0 mirror=x]
+.####..
+#@123#.
+#w234..
+#w334..
+.#44#..
+..##...
+
+[part eyes.half pivot=7,0 line=0 mirror=x]
+.......
+.####..
+#w123#.
+#w334..
+.####..
+.......
+
+[part eyes.closed pivot=7,0 line=0 mirror=x]
+.......
+.......
+.......
+#####..
+.###...
+.......
+
+[part eyes.happy pivot=7,0 line=0 mirror=x]
+.......
+..##...
+.#..#..
+#....#.
+.......
+.......
+
+[part eyes.wide pivot=7,0 line=0 mirror=x]
+.####..
+#w@1w#.
+#w12w#.
+#w23w#.
+#ww3w#.
+.####..
+
+[part eyes.angry pivot=7,0 line=0 mirror=x]
+##.....
+.###...
+#@12##.
+#w234..
+.#44#..
+.......
+
+[part eyes.star pivot=7,0 line=0 mirror=x]
+.####..
+#3@33#.
+#@@@3..
+#3@34..
+.#44#..
+..##...
+
+[part eyes.sleepy pivot=7,0 line=0 mirror=x]
+.......
+.......
+.####..
+#w234#.
+.####..
+.......
+
+[part eyes.wink pivot=7,0 line=0]
+.####.....##...
+#@123#...#..#..
+#w234...#....#.
+#w334..........
+.#44#..........
+..##...........
+
+[part eyes.teary pivot=7,0 line=0 mirror=x]
+.####..
+#@123#.
+#w234..
+#w334..
+w#44#..
+w.##...
+
+[part eyes.focused pivot=7,0 line=0 mirror=x]
+.......
+######.
+#@12##.
+#w34#..
+.###...
+.......
+
+// ---------------------------------------------------------------- mouths (pivot centre)
+[part mouth.smile pivot=1,0 line=0]
+#.#
+.#.
+
+[part mouth.grin pivot=2,0 line=0]
+#####
+.mmm.
+
+[part mouth.open pivot=2,0 line=0]
+.###.
+#MmM#
+.###.
+
+[part mouth.o pivot=1,0 line=0]
+.#.
+#M#
+.#.
+
+[part mouth.cat pivot=2,0 line=0]
+#.#.#
+.#.#.
+
+[part mouth.flat pivot=1,0 line=0]
+###
+
+[part mouth.frown pivot=2,0 line=0]
+.###.
+#...#
+
+[part mouth.small pivot=1,0 line=0]
+.#.
+
+[part mouth.sleep pivot=1,0 line=0]
+.##
+#M#
+
+// ---------------------------------------------------------------- cheeks
+[part cheek.blush pivot=8,0 line=0]
+bBb.........bBb
+.b...........b.
+
+[part cheek.soft pivot=8,0 line=0]
+.b...........b.
+
+// ---------------------------------------------------------------- face fx (pivot = head fx anchor)
+[part fx.sweat pivot=0,0 line=0]
+.w.
+www
+www
+.w.
+
+[part fx.anger pivot=0,0 line=0]
+m.m
+.m.
+m.m
+
+[part fx.sparkle pivot=0,0 line=0]
+.@.
+@@@
+.@.
+
+// ---------------------------------------------------------------- torso (14x17, pivot hip-centre)
+[part torso.base pivot=7,16 anchor.neck=7,1 anchor.sh_l=1,3 anchor.sh_r=12,3 anchor.hip_l=4,13 anchor.hip_r=9,13 anchor.tail=7,13 anchor.back=7,4 anchor.chest=7,7 mirror=x]
+......d
+......d
+..tttkk
+.tttttk
+ttttttT
+ttttttT
+yttttTt
+yttttTT
+ytttttT
+.ytttTt
+.kkkkkk
+.uuuuUu
+uuuuuUu
+uuuuuUu
+uuuvuUu
+vuuvuuv
+vvvvvvv
+
+// ---------------------------------------------------------------- arms (right arm; pivot = shoulder)
+[part arm.down pivot=1,0 anchor.hand=2,14]
+ccC.
+cccC
+zccC
+zccc
+zcc.
+.ss.
+.ss.
+.ss.
+.ss.
+.sS.
+.ss.
+.ss.
+.ss.
+sss.
+.ss.
+
+[part arm.swing pivot=1,0 anchor.hand=4,13]
+ccC..
+cccC.
+zccC.
+zccc.
+.zcc.
+..ss.
+..ss.
+..ss.
+..sS.
+..ss.
+...ss
+...ss
+..sss
+...ss
+
+[part arm.back pivot=1,0 anchor.hand=1,13]
+ccC.
+cccC
+zccC
+zccc
+zcc.
+.ss.
+.ss.
+.ss.
+ss..
+ss..
+ss..
+ss..
+ss..
+sss.
+
+[part arm.up pivot=1,14 anchor.hand=3,0]
+...ss
+...sss
+...ss.
+..ss..
+..ss..
+..ss..
+..sS..
+..ss..
+.ss...
+.ss...
+.ss...
+zcc...
+zccC..
+cccC..
+ccC...
+
+[part arm.out pivot=1,0 anchor.hand=14,2]
+ccCcc..........
+cccccsssssssss.
+zcccc.sssssssss
+zzc.........ss.
+
+[part arm.wave pivot=1,6 anchor.hand=7,0]
+......s.
+.....sss
+.....ss.
+.....ss.
+.....ss.
+.....ss.
+cCcc.ss.
+cccCss..
+zcccs...
+zzc.....
+
+[part arm.hip pivot=1,0 anchor.hand=2,10]
+ccC...
+cccC..
+zccCs.
+zccc.s
+.zcc.s
+.....s
+....ss
+....s.
+...ss.
+..sss.
+..ss..
+
+[part arm.fwd pivot=1,0 anchor.hand=-2,12]
+ccC.
+cccC
+zccC
+zccc
+zcc.
+.ss.
+.ss.
+.ss.
+ss..
+ss..
+s...
+ss..
+sss.
+
+[part arm.hold pivot=1,0 anchor.hand=1,11]
+ccC.
+cccC
+zccC
+zccc
+zcc.
+.ss.
+.ss.
+.ss.
+.ss.
+.ss.
+sss.
+sSs.
+
+// ---------------------------------------------------------------- legs (right leg; pivot = hip)
+[part leg.stand pivot=2,0]
+lllL.
+xllL.
+xllL.
+xllL.
+xllL.
+.xlL.
+.xlL.
+.xlL.
+.xll.
+.xll.
+.xll.
+.xll.
+.xlL.
+.xll.
+.xll.
+.ffF.
+.fffF
+.eee.
+
+[part leg.step pivot=2,0]
+lllL.
+xllL.
+xllL.
+xllL.
+xllL.
+.xlL.
+.xlL.
+.xll.
+.xll.
+.xll.
+.xll.
+.xlL.
+.xll.
+.ffF.
+.fffF
+.eee.
+
+[part leg.lift pivot=2,0]
+lllL.
+xllL.
+xllL.
+xllL.
+xllL.
+xllL.
+.xll.
+.xll.
+.xll.
+.xll.
+.ffF.
+.fffF
+..ee.
+
+[part leg.spread pivot=1,0]
+lllL..
+xllL..
+xllL..
+xllL..
+.xllL.
+.xllL.
+..xll.
+..xll.
+..xll.
+..xllL
+..xll.
+...xll
+...xll
+...ffF
+...fffF
+...eee.
+
+[part leg.tuck pivot=2,0]
+lllL..
+xllL..
+xllL..
+xllLl.
+.xlllL
+..xlll
+...xll
+...xll
+..ffF.
+..fffF
+...ee.
+
+[part leg.sit pivot=2,0]
+lllLlll..
+xlllllllL
+.xxlllllff
+.......fffF
+........ee.

@@ -6,6 +6,7 @@ import random
 
 import numpy as np
 
+from anime_stage import layouts as layouts_mod
 from anime_stage.characters import (
     BUILTIN_SPECS,
     CharacterAgent,
@@ -13,11 +14,12 @@ from anime_stage.characters import (
     update_agent_interactions,
 )
 from anime_stage.layouts import compute_grid_dimensions, render_grid_frame, render_stage_frame
+from anime_stage.picker import _render_picker_canvas
 from anime_stage.sprites import render_builtin_sprite
 
 
 def test_all_builtin_characters_animate_and_trigger_special() -> None:
-    assert len(BUILTIN_SPECS) == 6
+    assert len(BUILTIN_SPECS) == 12
     for spec in BUILTIN_SPECS:
         s0 = render_builtin_sprite(spec.id, target_h=48, t=0.0, walking=False, special=0.0)
         s1 = render_builtin_sprite(spec.id, target_h=48, t=0.65, walking=True, special=0.0)
@@ -62,3 +64,43 @@ def test_grid_layout_fills_entire_canvas_for_all_counts() -> None:
             assert np.any(f0[0, 0] > 0)
             assert np.any(f0[-1, -1] > 0)
             assert not np.array_equal(f0, f1)
+
+
+def test_stage_layout_all_12_chars_and_max_two_sprite_sizes(monkeypatch) -> None:
+    reg = CharacterRegistry()
+    specs = reg.all()
+    assert len(specs) == 12
+    agents = CharacterAgent.create_group(specs, rng=random.Random(7))
+
+    seen_heights: set[int] = set()
+    orig_render = specs[0].__class__.render_sprite
+
+    def spy_render(self, target_h, *args, **kwargs):
+        seen_heights.add(target_h)
+        return orig_render(self, target_h, *args, **kwargs)
+
+    monkeypatch.setattr(specs[0].__class__, "render_sprite", spy_render)
+    for w, h in [(320, 180), (80, 48)]:
+        seen_heights.clear()
+        frame = render_stage_frame(agents, "festival", w, h, 0.4)
+        assert frame.shape == (h, w, 3)
+        assert len(seen_heights) <= 2, f"Expected <=2 sprite sizes, got {seen_heights} at {w}x{h}"
+
+
+def test_picker_12_entries_scrolling_and_trait_blurb() -> None:
+    reg = CharacterRegistry()
+    specs = reg.all()
+    assert len(specs) == 12
+    # Full view shows trait blurb & quirk & live preview action badge.
+    canvas, ovs = _render_picker_canvas(100, 30, 320, 192, specs, 11, {"kitsune", "dragon"}, "stage", "alley", 0.5)
+    assert canvas.shape == (192, 320, 3)
+    texts = "\n".join(t for _, _, t, _, _ in ovs)
+    assert "Pocket Dragon" in texts
+    assert "Quirk:" in texts
+    assert "LIVE PREVIEW:" in texts
+
+    # Compact terminal scrolls cleanly to the 12th entry.
+    _, ovs_small = _render_picker_canvas(80, 14, 240, 112, specs, 11, {"dragon"}, "stage", "alley", 0.5)
+    small_texts = "\n".join(t for _, _, t, _, _ in ovs_small)
+    assert "(12/12)" in small_texts
+    assert "Pocket Dragon" in small_texts

@@ -1,0 +1,104 @@
+// Shy Yurei — moonlit floating ghost girl: silver-blue hair, forehead triangle, spectral kimono, hitodama lantern.
+[legend]
+G = hair:0; g = hair:1; h = hair:2; H = hair:3; j = hair:4
+c = white:1; C = white:3
+d = skin:1
+Y = top:0; y = top:1; t = top:2; T = top:3
+n = trim:1; k = trim:2; K = trim:3
+V = bottom:0; v = bottom:1; u = bottom:2; U = bottom:3
+w = wood:1; M = wood:2
+f = wisp:2; F = wisp:4
+
+[part yurei.hairf.base pivot=11,6 mirror=x]
+......ggggg
+....gghhhhh
+..gghhhhhHH
+.ghhhhhhHHH
+ghhhhhhHHjH
+ghhhhhhhhhh
+ghhhhhhhhhh
+ghhhhhghhhg
+ghhhh.ghhh.
+ghhh..ghg..
+ghg....g...
+ghg........
+gh.........
+gh.........
+g..........
+g..........
+
+[part yurei.hairb.base pivot=14,4 mirror=x]
+......GGgggggg
+....GGgggghhhh
+...Gggghhhhhhh
+..Ggghhhhhhhhh
+.Ggghhhhhhhhhh
+.Ggghhhhhhhhhh
+Ggghhhhhhhhhhh
+Ggghhhhhhhhhhh
+Ggghhhhhhhhhhh
+Ggghhhhhhhhhhh
+Ggghhhhhhhhhhh
+Ggghhhhhhhhhhh
+Ggghhhhhhhhhhh
+Ggghhhhhhhhhhh
+Ggghhhhhhhhhhh
+Ggghhhhhhhhhhh
+.Ggghhhhhhhhhh
+.Gggghhhhhhhhh
+.GGgghhhhhhhhh
+..GGggghhhhh..
+...GGg.hhh....
+...GG...gh....
+....G....g....
+
+// Traditional white triangular hitaikakushi ghost headband on forehead.
+[part yurei.hat.base pivot=7,-2 mirror=x]
+.....CC
+....CCC
+...CCCC
+kkkkkkk
+
+// Long flowing spectral white/ice-blue kimono.
+[part yurei.torso.base pivot=7,16 anchor.neck=7,1 anchor.sh_l=1,3 anchor.sh_r=12,3 anchor.hip_l=4,13 anchor.hip_r=9,13 anchor.tail=7,13 anchor.back=7,4 anchor.chest=7,7 mirror=x]
+......d
+......d
+..ttkdd
+.ttttkd
+ttttttk
+yttttTk
+yttttTT
+ytttttT
+.yttttt
+.nkkkkk
+.uuuuUu
+uuuuuUu
+uuuuuUu
+uuvuuUu
+uvvuuUv
+vvvvvvv
+.v.v.v.
+
+// Wispy ghost tail trailing beneath the hem (used instead of solid legs when floating).
+[part yurei.leg.ghost pivot=2,0]
+uuuu.
+.uuu.
+.vvv.
+..vv.
+..v..
+...v.
+
+[part yurei.leg.peek pivot=2,0]
+uuuu.
+.vvv.
+..v..
+
+// Glowing hitodama paper lantern held in front.
+[part yurei.prop.lantern pivot=2,1]
+..w..
+.wMw.
+wFFFw
+wFfFw
+wFFFw
+.wMw.
+..f..

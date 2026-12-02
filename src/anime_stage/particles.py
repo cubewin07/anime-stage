@@ -11,7 +11,7 @@ import numpy as np
 
 RGB = Tuple[int, int, int]
 
-BG_KINDS = {"magic_circle", "ring", "eq_bar"}
+BG_KINDS = {"magic_circle", "ring", "eq_bar", "spotlight"}
 
 
 @dataclass
@@ -322,6 +322,205 @@ class ParticleSystem:
                 )
             )
 
+    def emit_taiko_rings(self, x: float, y: float, burst: bool = False) -> None:
+        self.spawn(
+            Particle(
+                x=x,
+                y=y - 0.06,
+                vx=0.0,
+                vy=0.0,
+                gravity=0.0,
+                drag=0.0,
+                age=0.0,
+                life=0.65 if burst else 0.45,
+                color=(255, 110, 72),
+                kind="ring",
+                size=2.6 if burst else 1.8,
+            )
+        )
+        if burst:
+            self.spawn(
+                Particle(
+                    x=x,
+                    y=y - 0.06,
+                    vx=0.0,
+                    vy=0.0,
+                    gravity=0.0,
+                    drag=0.0,
+                    age=0.0,
+                    life=0.8,
+                    color=(255, 214, 92),
+                    kind="ring",
+                    size=3.2,
+                )
+            )
+        for _ in range(7 if burst else 3):
+            ang = self._rng.uniform(-math.pi, 0.0)
+            spd = self._rng.uniform(0.08, 0.22 if burst else 0.14)
+            self.spawn(
+                Particle(
+                    x=x + self._rng.uniform(-0.02, 0.02),
+                    y=y - 0.09,
+                    vx=math.cos(ang) * spd,
+                    vy=math.sin(ang) * spd - 0.03,
+                    gravity=0.14,
+                    drag=1.6,
+                    age=0.0,
+                    life=self._rng.uniform(0.35, 0.65),
+                    color=(255, 224, 108) if self._rng.random() < 0.6 else (255, 92, 92),
+                    kind="spark",
+                    size=1.4,
+                )
+            )
+
+    def emit_idol_spotlight(self, x: float, y: float, burst: bool = False) -> None:
+        self.spawn(
+            Particle(
+                x=x,
+                y=y - 0.02,
+                vx=0.0,
+                vy=0.0,
+                gravity=0.0,
+                drag=0.0,
+                age=0.0,
+                life=0.85 if burst else 0.55,
+                color=(255, 236, 168),
+                kind="spotlight",
+                size=2.0 if burst else 1.4,
+            )
+        )
+        for i in range(8 if burst else 3):
+            self.spawn(
+                Particle(
+                    x=x + self._rng.uniform(-0.08, 0.08),
+                    y=y - self._rng.uniform(0.18, 0.30),
+                    vx=self._rng.uniform(-0.025, 0.025),
+                    vy=self._rng.uniform(0.04, 0.10),
+                    gravity=0.02,
+                    drag=0.4,
+                    age=0.0,
+                    life=self._rng.uniform(0.7, 1.2),
+                    color=(255, 118, 186) if i % 2 == 0 else (255, 194, 228),
+                    kind="heart",
+                    size=1.3 if burst else 1.0,
+                )
+            )
+
+    def emit_hitodama_wisps(self, x: float, y: float, burst: bool = False) -> None:
+        for i in range(7 if burst else 3):
+            ang = self._rng.uniform(0.0, 2.0 * math.pi)
+            spd = self._rng.uniform(0.03, 0.09 if burst else 0.06)
+            self.spawn(
+                Particle(
+                    x=x + math.cos(ang) * 0.035,
+                    y=y - 0.10 + math.sin(ang) * 0.035,
+                    vx=math.cos(ang) * spd,
+                    vy=math.sin(ang) * spd * 0.5 - 0.045,
+                    gravity=-0.03,
+                    drag=0.8,
+                    age=0.0,
+                    life=self._rng.uniform(0.7, 1.2),
+                    color=(110, 248, 224) if i % 2 == 0 else (188, 220, 255),
+                    kind="wisp",
+                    size=1.4 if burst else 1.1,
+                )
+            )
+
+    def emit_tengu_feathers(self, x: float, y: float, facing: int, burst: bool = False) -> None:
+        if burst:
+            self.spawn(
+                Particle(
+                    x=x + facing * 0.04,
+                    y=y - 0.10,
+                    vx=facing * 0.16,
+                    vy=-0.02,
+                    gravity=0.0,
+                    drag=1.4,
+                    age=0.0,
+                    life=0.45,
+                    color=(158, 242, 186),
+                    kind="slash",
+                    size=1.9,
+                    angle=0.18 * facing,
+                )
+            )
+        for i in range(9 if burst else 3):
+            self.spawn(
+                Particle(
+                    x=x + self._rng.uniform(-0.04, 0.04),
+                    y=y - self._rng.uniform(0.08, 0.18),
+                    vx=facing * self._rng.uniform(0.05, 0.18) + self._rng.uniform(-0.04, 0.04),
+                    vy=self._rng.uniform(-0.09, 0.03),
+                    gravity=0.06,
+                    drag=1.4,
+                    age=0.0,
+                    life=self._rng.uniform(0.65, 1.15),
+                    color=(54, 62, 92) if i % 3 != 0 else (126, 222, 152),
+                    kind="feather",
+                    size=1.3,
+                    angle=self._rng.uniform(-0.6, 0.6),
+                )
+            )
+
+    def emit_ninja_smoke(self, x: float, y: float, burst: bool = False) -> None:
+        for i in range(9 if burst else 4):
+            ang = self._rng.uniform(0.0, 2.0 * math.pi)
+            spd = self._rng.uniform(0.04, 0.16 if burst else 0.09)
+            self.spawn(
+                Particle(
+                    x=x + self._rng.uniform(-0.025, 0.025),
+                    y=y - self._rng.uniform(0.03, 0.11),
+                    vx=math.cos(ang) * spd,
+                    vy=math.sin(ang) * spd * 0.6 - 0.03,
+                    gravity=-0.02,
+                    drag=2.4,
+                    age=0.0,
+                    life=self._rng.uniform(0.45, 0.85),
+                    color=(214, 222, 238) if i % 2 == 0 else (152, 166, 192),
+                    kind="smoke",
+                    size=1.7 if burst else 1.2,
+                )
+            )
+        for _ in range(4 if burst else 1):
+            ang = self._rng.uniform(-1.0, 1.0)
+            spd = self._rng.uniform(0.12, 0.24)
+            self.spawn(
+                Particle(
+                    x=x,
+                    y=y - 0.09,
+                    vx=math.cos(ang) * spd,
+                    vy=math.sin(ang) * spd,
+                    gravity=0.1,
+                    drag=2.0,
+                    age=0.0,
+                    life=0.35,
+                    color=(86, 236, 218),
+                    kind="spark",
+                    size=1.3,
+                )
+            )
+
+    def emit_bubble_fire(self, x: float, y: float, facing: int, burst: bool = False) -> None:
+        for i in range(9 if burst else 4):
+            spd = self._rng.uniform(0.08, 0.22 if burst else 0.14)
+            spread = self._rng.uniform(-0.35, 0.35)
+            is_bubble = (i % 2 == 0)
+            self.spawn(
+                Particle(
+                    x=x + facing * 0.04,
+                    y=y - 0.07,
+                    vx=facing * math.cos(spread) * spd,
+                    vy=math.sin(spread) * spd - 0.03,
+                    gravity=-0.04 if is_bubble else 0.05,
+                    drag=1.5,
+                    age=0.0,
+                    life=self._rng.uniform(0.45, 0.90),
+                    color=(118, 240, 255) if is_bubble else (255, 146, 56),
+                    kind="bubble" if is_bubble else "spark",
+                    size=1.5 if burst else 1.2,
+                )
+            )
+
     def emit_zzz(self, x: float, y: float) -> None:
         self.spawn(
             Particle(
@@ -435,6 +634,46 @@ class ParticleSystem:
                 for dy in range(max(1, u)):
                     for dx in range(max(2, u + 1)):
                         _blend_px(canvas_rgb, px + dx, py + dy, p.color, alpha)
+            elif p.kind == "spotlight":
+                beam_h = max(6, int(round(scale_unit * 4.5 * p.size)))
+                half_top = max(1, int(round(scale_unit * 0.4 * p.size)))
+                half_bot = max(3, int(round(scale_unit * 1.3 * p.size)))
+                for dy in range(beam_h):
+                    frac = dy / max(1, beam_h - 1)
+                    hw = int(round(half_top + (half_bot - half_top) * frac))
+                    yy = py - beam_h + dy
+                    if 0 <= yy < h:
+                        for dx in range(-hw, hw + 1):
+                            _blend_px(canvas_rgb, px + dx, yy, p.color, alpha * 0.22)
+            elif p.kind == "heart":
+                s = max(1, u)
+                for ox, oy in ((-s, -s), (s, -s), (-s, 0), (0, 0), (s, 0), (0, s)):
+                    _blend_px(canvas_rgb, px + ox, py + oy, p.color, alpha)
+            elif p.kind == "wisp":
+                rad = max(1, u)
+                for dy in range(-rad, rad + 1):
+                    for dx in range(-rad, rad + 1):
+                        if abs(dx) + abs(dy) <= rad:
+                            _blend_px(canvas_rgb, px + dx, py + dy, p.color, alpha * 0.85)
+                _blend_px(canvas_rgb, px, py - rad - 1, (255, 255, 255), alpha * 0.9)
+            elif p.kind == "feather":
+                for i in range(-u, u + 2):
+                    _blend_px(canvas_rgb, px + i, py + int(round(i * p.angle)), p.color, alpha)
+                _blend_px(canvas_rgb, px, py, (220, 232, 248), alpha * 0.7)
+            elif p.kind == "smoke":
+                rad = max(1, int(round((1.0 + prog * 0.9) * u * p.size)))
+                for dy in range(-rad, rad + 1):
+                    for dx in range(-rad, rad + 1):
+                        if dx * dx + dy * dy <= rad * rad:
+                            _blend_px(canvas_rgb, px + dx, py + dy, p.color, alpha * 0.55)
+            elif p.kind == "bubble":
+                rad = max(1, int(round(u * p.size)))
+                for dy in range(-rad, rad + 1):
+                    for dx in range(-rad, rad + 1):
+                        d2 = dx * dx + dy * dy
+                        if rad * rad - rad <= d2 <= rad * rad + 1:
+                            _blend_px(canvas_rgb, px + dx, py + dy, p.color, alpha * 0.9)
+                _blend_px(canvas_rgb, px - rad // 2, py - rad // 2, (255, 255, 255), alpha)
             else:
                 rad = max(1, u)
                 for dy in range(rad):

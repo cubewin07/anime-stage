@@ -13,6 +13,7 @@ import struct
 import sys
 import termios
 import tty
+import zlib
 from typing import Optional, Sequence, Tuple
 
 import numpy as np
@@ -372,24 +373,47 @@ class HalfBlockRenderer:
 
 
 class KittyGraphicsRenderer:
-    """16-bit retro Kitty Graphics Protocol renderer (Herdr / Ghostty / Kitty / WezTerm)."""
+    """16-bit retro Kitty Graphics Protocol renderer (Herdr / Ghostty / Kitty / WezTerm).
+
+    Frames are rendered on a small virtual canvas (``retro_max_dim`` on the longest
+    side), upscaled by an integer NEAREST factor chosen from the real pane pixel
+    size, then transmitted as zlib-compressed raw RGB (``f=24,o=z``) or, optionally,
+    PNG (``f=100``). Unchanged frames are not re-transmitted.
+    """
 
     mode_name = "kitty"
 
+    MIN_SCALE = 1
+    MAX_SCALE = 4
+    DEFAULT_SCALE = 2
+    CHUNK_SIZE = 4096
+    SCANLINE_LEVEL = 216
+
     def __init__(
         self,
-        retro_max_dim: int = 192,
-        pixel_scale: int = 3,
+        retro_max_dim: int = 320,
+        pixel_scale: Optional[int] = None,
         crt_scanlines: bool = False,
         max_dim: Optional[int] = None,
+        image_format: str = "zlib",
     ) -> None:
         resolved_dim = retro_max_dim if max_dim is None else max_dim
         self.retro_max_dim = max(64, resolved_dim)
-        self.pixel_scale = max(1, pixel_scale)
+        # Explicit integer override; None means auto-select from the pane pixel size.
+        self.pixel_scale: Optional[int] = (
+            None if pixel_scale is None else max(self.MIN_SCALE, min(self.MAX_SCALE, int(pixel_scale)))
+        )
         self.crt_scanlines = crt_scanlines
+        fmt = image_format.lower().strip()
+        if fmt not in ("zlib", "png"):
+            raise ValueError(f"image_format must be 'zlib' or 'png', got {image_format!r}")
+        self.image_format = fmt
         self._prev_grid: Optional[Tuple[int, int]] = None
         self._prev_overlay_rows: set[int] = set()
         self._needs_reset: bool = True
+        self._prev_image_key: Optional[tuple] = None
+        self._auto_scale_key: Optional[tuple] = None
+        self._auto_scale: int = self.DEFAULT_SCALE
 
     def preferred_canvas_size(self, cols: int, rows: int) -> Tuple[int, int]:
         """Compute retro pixel virtual canvas matching terminal pixel aspect ratio."""
@@ -410,11 +434,68 @@ class KittyGraphicsRenderer:
         px_h = max(64, (px_h + 1) & ~1)
         return px_w, px_h
 
+    def scale_for(self, frame_w: int, frame_h: int) -> int:
+        """Return the integer upscale factor for a (frame_w, frame_h) canvas.
+
+        Picks the factor whose output is closest to the real pane pixel size, clamped
+        to MIN_SCALE..MAX_SCALE; an explicit ``pixel_scale`` always wins.
+        """
+        if self.pixel_scale is not None:
+            return self.pixel_scale
+        xpx, ypx = get_pixel_size()
+        if xpx <= 0 or ypx <= 0 or frame_w <= 0 or frame_h <= 0:
+            return self.DEFAULT_SCALE
+        ratio = min(xpx / frame_w, ypx / frame_h)
+        return max(self.MIN_SCALE, min(self.MAX_SCALE, int(round(ratio))))
+
     def invalidate(self) -> None:
-        """Force full placement reset on the next rendered frame."""
+        """Force full placement reset and image re-transmission on the next frame."""
         self._prev_grid = None
         self._prev_overlay_rows.clear()
         self._needs_reset = True
+        self._prev_image_key = None
+        self._auto_scale_key = None
+
+    def _resolve_scale(self, frame_w: int, frame_h: int, grid: Tuple[int, int]) -> int:
+        if self.pixel_scale is not None:
+            return self.pixel_scale
+        key = (frame_w, frame_h, grid)
+        if self._auto_scale_key != key:
+            self._auto_scale = self.scale_for(frame_w, frame_h)
+            self._auto_scale_key = key
+        return self._auto_scale
+
+    def upscale(self, frame: np.ndarray, scale: int) -> np.ndarray:
+        """NEAREST integer upscale with optional CRT scanlines (works at any factor)."""
+        if scale > 1:
+            h, w, _ = frame.shape
+            scaled = np.ascontiguousarray(
+                np.broadcast_to(frame[:, None, :, None, :], (h, scale, w, scale, 3))
+            ).reshape(h * scale, w * scale, 3)
+            if self.crt_scanlines:
+                # Darken the last sub-row of every source pixel row.
+                rows_sl = scaled[scale - 1 :: scale]
+                scaled[scale - 1 :: scale] = (
+                    rows_sl.astype(np.uint16) * self.SCANLINE_LEVEL // 255
+                ).astype(np.uint8)
+            return scaled
+        if self.crt_scanlines:
+            scaled = frame.copy()
+            scaled[1::2] = (scaled[1::2].astype(np.uint16) * self.SCANLINE_LEVEL // 255).astype(
+                np.uint8
+            )
+            return scaled
+        return frame
+
+    def _encode(self, scaled: np.ndarray) -> Tuple[str, str]:
+        """Return (header_fields, base64 payload) for the upscaled RGB image."""
+        h, w, _ = scaled.shape
+        if self.image_format == "png":
+            buf = io.BytesIO()
+            Image.fromarray(scaled, mode="RGB").save(buf, format="PNG", compress_level=1)
+            return "f=100", base64.b64encode(buf.getvalue()).decode("ascii")
+        data = zlib.compress(np.ascontiguousarray(scaled).tobytes(), 1)
+        return f"f=24,s={w},v={h},o=z", base64.b64encode(data).decode("ascii")
 
     def render_to_ansi(
         self,
@@ -429,50 +510,54 @@ class KittyGraphicsRenderer:
             raise ValueError(f"Expected (H, W, 3) RGB frame, got {frame.shape}")
         if frame.dtype != np.uint8:
             frame = np.clip(frame, 0, 255).astype(np.uint8)
+        frame = np.ascontiguousarray(frame)
 
         if cols is None or rows is None:
             t_cols, t_rows = get_size()
             cols = cols or t_cols
             rows = rows or t_rows
 
-        if self.pixel_scale > 1:
-            s = self.pixel_scale
-            scaled = np.repeat(np.repeat(frame, s, axis=0), s, axis=1)
-            if self.crt_scanlines:
-                scaled[s - 1 :: s] = (
-                    scaled[s - 1 :: s].astype(np.uint16) * 216 // 255
-                ).astype(np.uint8)
-        else:
-            scaled = frame
-
-        buf = io.BytesIO()
-        Image.fromarray(scaled, mode="RGB").save(buf, format="PNG", compress_level=1)
-        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        grid = (cols, rows)
+        frame_h, frame_w, _ = frame.shape
+        scale = self._resolve_scale(frame_w, frame_h, grid)
 
         out: list[str] = [SYNC_BEGIN]
-        grid_changed = self._prev_grid != (cols, rows)
-        if force_full or self._needs_reset or grid_changed:
+        grid_changed = self._prev_grid != grid
+        reset = force_full or self._needs_reset or grid_changed
+        if reset:
             out.append(KITTY_DELETE_ALL)
             out.append("\x1b[2J")
             self._needs_reset = False
 
-        # Transmit image id=1 placement p=1 at z=-1 covering all (cols, rows) cells.
-        out.append("\x1b[1;1H")
-        chunk_size = 4096
-        total_len = len(b64)
-        offset = 0
-        first = True
-        while offset < total_len:
-            chunk = b64[offset : offset + chunk_size]
-            offset += chunk_size
-            more = 1 if offset < total_len else 0
-            if first:
-                out.append(
-                    f"\x1b_Ga=T,f=100,i=1,p=1,q=2,C=1,z=-1,c={cols},r={rows},m={more};{chunk}\x1b\\"
-                )
-                first = False
-            else:
-                out.append(f"\x1b_Gm={more};{chunk}\x1b\\")
+        frame_bytes = frame.tobytes()
+        image_key = (frame.shape, grid, scale, self.crt_scanlines, self.image_format)
+        unchanged = (
+            not reset
+            and self._prev_image_key is not None
+            and self._prev_image_key[0] == image_key
+            and self._prev_image_key[1] == frame_bytes
+        )
+
+        if not unchanged:
+            header, b64 = self._encode(self.upscale(frame, scale))
+            # Transmit image id=1 placement p=1 at z=-1 covering all (cols, rows) cells.
+            out.append("\x1b[1;1H")
+            chunk_size = self.CHUNK_SIZE
+            total_len = len(b64)
+            offset = 0
+            first = True
+            while offset < total_len:
+                chunk = b64[offset : offset + chunk_size]
+                offset += chunk_size
+                more = 1 if offset < total_len else 0
+                if first:
+                    out.append(
+                        f"\x1b_Ga=T,{header},i=1,p=1,q=2,C=1,z=-1,c={cols},r={rows},m={more};{chunk}\x1b\\"
+                    )
+                    first = False
+                else:
+                    out.append(f"\x1b_Gm={more};{chunk}\x1b\\")
+            self._prev_image_key = (image_key, frame_bytes)
 
         overlay_by_row: dict[int, list[Overlay]] = {}
         if overlays:
@@ -501,7 +586,7 @@ class KittyGraphicsRenderer:
 
         out.append(RESET_ALL)
         out.append(SYNC_END)
-        self._prev_grid = (cols, rows)
+        self._prev_grid = grid
         self._prev_overlay_rows = current_overlay_rows
         return "".join(out)
 

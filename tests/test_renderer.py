@@ -1,4 +1,4 @@
-"""Tests for HalfBlockRenderer, KittyGraphicsRenderer, detection, and animated scenes."""
+"""Tests for HalfBlockRenderer, KittyGraphicsRenderer and detection (scenes: test_scenes.py)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import time
 import numpy as np
 import pytest
 
-from anime_stage.scenes import SCENE_ORDER, SCENES, render_scene
+from anime_stage.scenes import render_scene
 from anime_stage.terminal import (
     HalfBlockRenderer,
     KittyGraphicsRenderer,
@@ -33,13 +33,30 @@ def test_half_block_renderer_sizes_and_diffing() -> None:
         assert "▀" in ansi2
 
 
-def test_kitty_renderer_encodes_png_chunks_overlays_and_scanlines() -> None:
-    import io
-    from PIL import Image
+def _kitty_payload(ansi: str) -> tuple[str, bytes]:
+    """Return (first control header, reassembled base64-decoded payload) from Kitty output."""
+    header = ""
+    chunks = []
+    for part in ansi.split("\x1b_G")[1:]:
+        payload = part.split("\x1b\\", 1)[0]
+        if ";" in payload:
+            ctrl, data = payload.split(";", 1)
+            if not header:
+                header = ctrl
+            chunks.append(data)
+    return header, base64.b64decode("".join(chunks))
 
-    renderer = KittyGraphicsRenderer(retro_max_dim=192, pixel_scale=3, crt_scanlines=False)
+
+def test_kitty_renderer_zlib_chunks_overlays_and_roundtrip(monkeypatch: pytest.MonkeyPatch) -> None:
+    import zlib
+
+    import anime_stage.terminal as term
+
+    monkeypatch.setattr(term, "get_pixel_size", lambda: (0, 0))
+    renderer = KittyGraphicsRenderer(crt_scanlines=False)
+    assert renderer.retro_max_dim == 320
     px_w, px_h = renderer.preferred_canvas_size(100, 35)
-    assert max(px_w, px_h) == 192
+    assert max(px_w, px_h) == 320
     assert px_w % 2 == 0 and px_h % 2 == 0
 
     frame = render_scene("sakura", px_h, px_w, 0.2)
@@ -47,28 +64,133 @@ def test_kitty_renderer_encodes_png_chunks_overlays_and_scanlines() -> None:
     ansi = renderer.render_to_ansi(frame, overlays=overlays, cols=100, rows=35)
     assert ansi.startswith("\x1b[?2026h")
     assert ansi.endswith("\x1b[?2026l")
-    assert "\x1b_Ga=T,f=100,i=1,p=1,q=2,C=1,z=-1,c=100,r=35" in ansi
+    scale = KittyGraphicsRenderer.DEFAULT_SCALE
+    w, h = px_w * scale, px_h * scale
+    assert f"\x1b_Ga=T,f=24,s={w},v={h},o=z,i=1,p=1,q=2,C=1,z=-1,c=100,r=35" in ansi
     assert "Anime Stage" in ansi
 
-    # Removing overlays should clear the previously touched row cleanly.
-    ansi_cleared = renderer.render_to_ansi(frame, overlays=None, cols=100, rows=35)
-    assert "\x1b[2;1H\x1b[0m\x1b[2K" in ansi_cleared
+    # Every chunk is at most 4096 base64 chars; all but the last carry m=1.
+    parts = [p.split("\x1b\\", 1)[0] for p in ansi.split("\x1b_G")[1:]]
+    data_parts = [p for p in parts if ";" in p]
+    assert len(data_parts) > 1
+    assert all(len(p.split(";", 1)[1]) <= 4096 for p in data_parts)
+    assert all("m=1" in p.split(";", 1)[0] for p in data_parts[:-1])
+    assert "m=0" in data_parts[-1].split(";", 1)[0]
 
-    # Decode reassembled base64 PNG chunks and verify exact 3x NEAREST dimensions.
-    chunks = []
-    for part in ansi_cleared.split("\x1b_G")[1:]:
-        payload = part.split("\x1b\\", 1)[0]
-        if ";" in payload:
-            chunks.append(payload.split(";", 1)[1])
-    raw = base64.b64decode("".join(chunks))
+    _, raw = _kitty_payload(ansi)
+    decoded = np.frombuffer(zlib.decompress(raw), dtype=np.uint8).reshape(h, w, 3)
+    expected = np.repeat(np.repeat(frame, scale, axis=0), scale, axis=1)
+    assert np.array_equal(decoded, expected)
+
+    # Changing the frame and removing overlays clears the previously touched row.
+    frame2 = render_scene("sakura", px_h, px_w, 0.6)
+    ansi_cleared = renderer.render_to_ansi(frame2, overlays=None, cols=100, rows=35)
+    assert "\x1b[2;1H\x1b[0m\x1b[2K" in ansi_cleared
+    assert "\x1b_Ga=T" in ansi_cleared
+
+
+def test_kitty_renderer_png_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    from PIL import Image
+
+    import anime_stage.terminal as term
+
+    monkeypatch.setattr(term, "get_pixel_size", lambda: (0, 0))
+    renderer = KittyGraphicsRenderer(retro_max_dim=192, pixel_scale=3, image_format="png")
+    px_w, px_h = renderer.preferred_canvas_size(100, 35)
+    assert max(px_w, px_h) == 192
+    frame = render_scene("sakura", px_h, px_w, 0.2)
+    ansi = renderer.render_to_ansi(frame, cols=100, rows=35)
+    assert "\x1b_Ga=T,f=100,i=1,p=1,q=2,C=1,z=-1,c=100,r=35" in ansi
+    header, raw = _kitty_payload(ansi)
+    assert "o=z" not in header
     assert raw.startswith(b"\x89PNG\r\n\x1a\n")
     with Image.open(io.BytesIO(raw)) as decoded:
         assert decoded.size == (px_w * 3, px_h * 3)
+        assert np.array_equal(np.asarray(decoded.convert("RGB")), renderer.upscale(frame, 3))
 
-    # Enabling CRT scanlines should darken every 3rd upscaled row cleanly.
+    with pytest.raises(ValueError):
+        KittyGraphicsRenderer(image_format="jpeg")
+
+
+def test_kitty_renderer_skips_unchanged_frames() -> None:
+    renderer = KittyGraphicsRenderer(retro_max_dim=128, pixel_scale=2)
+    frame = render_scene("sakura", 72, 128, 0.2)
+    first = renderer.render_to_ansi(frame, cols=80, rows=24)
+    assert "\x1b_Ga=T" in first
+
+    # Identical frame and grid: no image re-transmission, sync markers kept.
+    same = renderer.render_to_ansi(frame.copy(), cols=80, rows=24)
+    assert "\x1b_G" not in same
+    assert same.startswith("\x1b[?2026h") and same.endswith("\x1b[?2026l")
+
+    # Overlay changes still redraw text without resending the image.
+    ov = [(0, 1, "hello", (255, 255, 255), None)]
+    with_ov = renderer.render_to_ansi(frame, overlays=ov, cols=80, rows=24)
+    assert "\x1b_G" not in with_ov and "hello" in with_ov
+    cleared = renderer.render_to_ansi(frame, overlays=None, cols=80, rows=24)
+    assert "\x1b_G" not in cleared and "\x1b[1;1H\x1b[0m\x1b[2K" in cleared
+
+    # Grid change, scanline toggle, invalidate() and force_full all force a resend.
+    assert "\x1b_Ga=T" in renderer.render_to_ansi(frame, cols=81, rows=24)
+    assert "\x1b_G" not in renderer.render_to_ansi(frame, cols=81, rows=24)
     renderer.crt_scanlines = True
-    ansi_crt = renderer.render_to_ansi(frame, cols=100, rows=35)
-    assert ansi_crt != ansi_cleared
+    assert "\x1b_Ga=T" in renderer.render_to_ansi(frame, cols=81, rows=24)
+    renderer.invalidate()
+    assert "\x1b_Ga=T" in renderer.render_to_ansi(frame, cols=81, rows=24)
+    assert "\x1b_Ga=T" in renderer.render_to_ansi(frame, cols=81, rows=24, force_full=True)
+
+    # Changed pixels force a resend.
+    frame2 = frame.copy()
+    frame2[0, 0] ^= 0xFF
+    assert "\x1b_Ga=T" in renderer.render_to_ansi(frame2, cols=81, rows=24)
+
+
+@pytest.mark.parametrize(
+    "pane_px, expected",
+    [
+        ((0, 0), KittyGraphicsRenderer.DEFAULT_SCALE),  # unknown pixel size
+        ((320, 180), 1),
+        ((200, 100), 1),  # smaller than canvas clamps to 1
+        ((640, 360), 2),
+        ((1000, 560), 3),  # 3.1x
+        ((1300, 740), 4),  # 4.06x
+        ((3840, 2160), 4),  # huge pane clamps to 4
+    ],
+)
+def test_kitty_scale_factor_selection(
+    monkeypatch: pytest.MonkeyPatch, pane_px: tuple[int, int], expected: int
+) -> None:
+    import anime_stage.terminal as term
+
+    monkeypatch.setattr(term, "get_pixel_size", lambda: pane_px)
+    renderer = KittyGraphicsRenderer()
+    assert renderer.scale_for(320, 180) == expected
+
+    frame = np.zeros((180, 320, 3), dtype=np.uint8)
+    header, _ = _kitty_payload(renderer.render_to_ansi(frame, cols=80, rows=24))
+    assert f"s={320 * expected},v={180 * expected}" in header
+
+    # Explicit override always wins (and is clamped to 1..4).
+    assert KittyGraphicsRenderer(pixel_scale=3).scale_for(320, 180) == 3
+    assert KittyGraphicsRenderer(pixel_scale=9).scale_for(320, 180) == 4
+    assert KittyGraphicsRenderer(pixel_scale=0).scale_for(320, 180) == 1
+
+
+@pytest.mark.parametrize("scale", [1, 2, 3, 4])
+def test_kitty_crt_scanlines_any_scale(scale: int) -> None:
+    renderer = KittyGraphicsRenderer(pixel_scale=scale, crt_scanlines=True)
+    frame = np.full((8, 10, 3), 200, dtype=np.uint8)
+    out = renderer.upscale(frame, scale)
+    assert out.shape == (8 * scale, 10 * scale, 3)
+    dark = 200 * KittyGraphicsRenderer.SCANLINE_LEVEL // 255
+    row_vals = out[:, 0, 0]
+    assert dark in row_vals and 200 in row_vals
+    if scale > 1:
+        assert all(row_vals[i] == (dark if i % scale == scale - 1 else 200) for i in range(len(row_vals)))
+    # Source frame is never mutated.
+    assert np.all(frame == 200)
 
 
 def test_detect_renderer_mode_for_herdr(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -97,14 +219,3 @@ def test_half_block_renderer_overlays_and_performance() -> None:
             assert "Anime Stage" in out
     elapsed_ms = (time.perf_counter() - t0) * 1000.0 / 10.0
     assert elapsed_ms < 25.0, f"Average render+scene time too slow: {elapsed_ms:.2f}ms"
-
-
-def test_all_scenes_animate_and_fill_canvas() -> None:
-    assert len(SCENE_ORDER) == 5
-    for scene_id in SCENE_ORDER:
-        assert scene_id in SCENES
-        f0 = render_scene(scene_id, 48, 80, 0.0)
-        f1 = render_scene(scene_id, 48, 80, 1.25)
-        assert f0.shape == (48, 80, 3)
-        assert f0.dtype == np.uint8
-        assert not np.array_equal(f0, f1), f"Scene {scene_id} did not animate between t=0 and t=1.25"

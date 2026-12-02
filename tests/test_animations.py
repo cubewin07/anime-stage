@@ -1,4 +1,4 @@
-"""Tests for 32x32 retro pixel-art sprites, jump/dash physics, ParticleSystem, and social interactions."""
+"""Tests for 64x64 hi-bit roster sprites, jump/dash physics, ParticleSystem, and social interactions."""
 
 from __future__ import annotations
 
@@ -6,30 +6,36 @@ import random
 
 import numpy as np
 
+from anime_stage import roster
 from anime_stage.characters import (
     BUILTIN_SPECS,
     CharacterAgent,
+    emit_character_vfx,
     update_agent_interactions,
 )
+from anime_stage.engine.character import RenderState
+from anime_stage.engine.face import EXPRESSIONS
+from anime_stage.engine.palette import NEUTRAL_LIGHT
+from anime_stage.layouts import scene_light
 from anime_stage.particles import ParticleSystem
-from anime_stage.pixel_sprites import ACTIONS, SPRITE_H, SPRITE_W, render_pixel_character
-from anime_stage.sprites import BASE_H, BASE_W, render_builtin_sprite
+from anime_stage.sprites import ACTIONS, BASE_H, BASE_W, render_builtin_sprite, render_native_sprite
 
 
-def test_all_builtin_characters_render_crisp_32x32_pixel_sprites() -> None:
-    assert (BASE_W, BASE_H) == (SPRITE_W, SPRITE_H) == (32, 32)
+def test_all_builtin_characters_render_outlined_64x64_sprites() -> None:
+    assert (BASE_W, BASE_H) == (64, 64)
     for spec in BUILTIN_SPECS:
-        native = render_pixel_character(spec.id, t=0.1, action="idle")
-        assert native.shape == (32, 32, 4) and native.dtype == np.uint8
-        assert np.any(native[:, :, 3] > 0), f"{spec.id} rendered empty sprite"
-        # Crisp dark retro pixel outline present on every built-in sprite.
-        dark_outline = (
-            (native[:, :, 0] <= 26)
-            & (native[:, :, 1] <= 26)
-            & (native[:, :, 2] <= 58)
-            & (native[:, :, 3] == 255)
-        )
-        assert int(np.sum(dark_outline)) >= 20, f"{spec.id} missing crisp pixel outline"
+        native = render_native_sprite(spec.id, t=0.1, action="idle")
+        assert native.shape == (64, 64, 4) and native.dtype == np.uint8
+        opaque = native[:, :, 3] == 255
+        assert int(opaque.sum()) > 300, f"{spec.id} rendered (nearly) empty sprite"
+        # Sel-out outline: the silhouette border is darker than the interior on average.
+        rgb = native[:, :, :3].astype(np.float32).mean(axis=2)
+        interior = opaque.copy()
+        interior[1:-1, 1:-1] &= opaque[:-2, 1:-1] & opaque[2:, 1:-1] & opaque[1:-1, :-2] & opaque[1:-1, 2:]
+        border = opaque & ~interior
+        assert rgb[border].mean() < rgb[interior].mean(), f"{spec.id} missing darker outline"
+        mip = render_native_sprite(spec.id, t=0.1, action="idle", mip=1)
+        assert mip.shape == (32, 32, 4) and np.any(mip[:, :, 3] > 0)
 
 
 def test_multiframe_animation_and_all_nine_actions() -> None:
@@ -49,8 +55,8 @@ def test_multiframe_animation_and_all_nine_actions() -> None:
 
         # True multi-frame animation across time t for active actions.
         for anim_act in ("walk", "dance", "signature"):
-            f_a = render_pixel_character(spec.id, t=0.0, action=anim_act)
-            f_b = render_pixel_character(spec.id, t=0.16, action=anim_act)
+            f_a = render_native_sprite(spec.id, t=0.0, action=anim_act)
+            f_b = render_native_sprite(spec.id, t=0.25, action=anim_act)
             assert not np.array_equal(f_a, f_b), (
                 f"{spec.id} action={anim_act} did not animate between frames"
             )
@@ -112,3 +118,48 @@ def test_social_interaction_triggers_paired_actions_and_emotes() -> None:
     assert a.action in ("wave", "jump", "dance", "dash")
     assert b.action in ("wave", "jump", "dance")
     assert len(particles.particles) > 0
+
+
+def test_all_12_characters_actions_expressions_and_mip_outline() -> None:
+    assert len(BUILTIN_SPECS) == 12
+    for spec in BUILTIN_SPECS:
+        defn = roster.get(spec.id)
+        assert defn is not None
+        rig = defn.rig()
+        for act in ACTIONS:
+            spr = rig.render(RenderState(action=act, t=0.25, progress=0.45, blink_seed=0.5))
+            assert spr.shape == (64, 64, 4) and np.any(spr[:, :, 3] > 0), f"{spec.id} {act}"
+        for expr in EXPRESSIONS:
+            spr = rig.render(RenderState(action="idle", t=0.6, expression=expr, blink_seed=0.9))
+            assert spr.shape == (64, 64, 4) and np.any(spr[:, :, 3] > 0), f"{spec.id} {expr}"
+        mip = render_native_sprite(spec.id, t=0.1, action="idle", mip=1)
+        opaque = mip[:, :, 3] == 255
+        interior = opaque.copy()
+        interior[1:-1, 1:-1] &= opaque[:-2, 1:-1] & opaque[2:, 1:-1] & opaque[1:-1, :-2] & opaque[1:-1, 2:]
+        border = opaque & ~interior
+        rgb = mip[:, :, :3].astype(np.float32).mean(axis=2)
+        assert border.any() and interior.any()
+        assert rgb[border].mean() < rgb[interior].mean(), f"{spec.id} mip lost darker outline"
+
+
+def test_lighting_changes_sprite_rgb() -> None:
+    neutral = render_native_sprite("kitsune", t=0.1, action="idle", light=NEUTRAL_LIGHT)
+    cyber = render_native_sprite("kitsune", t=0.1, action="idle", light=scene_light("cyber"))
+    beach = render_native_sprite("kitsune", t=0.1, action="idle", light=scene_light("beach"))
+    assert not np.array_equal(neutral, cyber)
+    assert not np.array_equal(cyber, beach)
+
+
+def test_all_character_particle_emitters_render_and_expire() -> None:
+    for spec in BUILTIN_SPECS:
+        ps = ParticleSystem()
+        emit_character_vfx(spec.id, 0.5, 0.8, facing=1, particles=ps, burst=True)
+        assert len(ps.particles) > 0, f"{spec.id} emitted no particles"
+        canvas = np.zeros((96, 160, 3), dtype=np.uint8)
+        before = canvas.copy()
+        ps.render(canvas, layer="bg")
+        ps.render(canvas, layer="fg")
+        assert not np.array_equal(before, canvas), f"{spec.id} particles did not draw"
+        for _ in range(40):
+            ps.step(0.1)
+        assert len(ps.particles) == 0

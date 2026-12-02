@@ -8,10 +8,11 @@ from typing import List, Optional, Protocol, Set
 
 import numpy as np
 
+from anime_stage import roster
 from anime_stage.characters import CharacterRegistry, CharacterSpec
-from anime_stage.layouts import _draw_ground_shadow, snap_pixel_sprite_height
+from anime_stage.layouts import _draw_ground_shadow, scene_light, snap_pixel_sprite_height
 from anime_stage.scenes import SCENE_ORDER, SCENES, render_scene
-from anime_stage.sprites import alpha_blit, cover_crop_resize
+from anime_stage.sprites import alpha_blit, cover_crop_resize, draw_emote
 from anime_stage.terminal import Overlay, TerminalSession, get_size, read_key
 
 
@@ -40,6 +41,30 @@ class PickerResult:
     scene_id: str
 
 
+def _trait_blurb(char_id: str) -> Optional[str]:
+    defn = roster.get(char_id)
+    if defn is None:
+        return None
+    tr = defn.traits
+    tags = []
+    if tr.energy >= 0.7:
+        tags.append("energetic")
+    elif tr.energy <= 0.4:
+        tags.append("chill")
+    if tr.playfulness >= 0.7:
+        tags.append("playful")
+    if tr.focus >= 0.75:
+        tags.append("focused")
+    if tr.sociability >= 0.75:
+        tags.append("social")
+    elif tr.shyness >= 0.6:
+        tags.append("shy")
+    if not tags:
+        tags.append("balanced")
+    scene_name = SCENES.get(defn.home_scene, SCENES["sakura"]).name
+    return f" {', '.join(tags[:3]).title()} · {defn.signature} · {scene_name}"
+
+
 def _render_picker_canvas(
     cols: int,
     rows: int,
@@ -55,7 +80,7 @@ def _render_picker_canvas(
     """Build pixel-aligned split-pane canvas (live preview on right) and text overlays."""
     canvas = np.zeros((px_h, px_w, 3), dtype=np.uint8)
 
-    split_col = max(28, min(cols - 18, int(cols * 0.52))) if cols >= 54 else cols
+    split_col = max(26, min(cols - 22, int(cols * 0.44))) if cols >= 54 else cols
     split_px = int(round(split_col * px_w / max(1, cols)))
     header_px = max(2, int(round(2 * px_h / max(1, rows))))
     footer_px = max(2, int(round((rows - 1) * px_h / max(1, rows)))) if rows >= 4 else px_h
@@ -70,7 +95,8 @@ def _render_picker_canvas(
         canvas[footer_px:px_h, :] = footer_bg
 
     list_start_row = 3
-    max_visible = max(1, rows - 7)
+    reserved_bottom = 4 if rows >= 9 else 2
+    max_visible = max(1, rows - list_start_row - reserved_bottom)
     scroll = max(0, min(cursor - max_visible + 1, max(0, len(specs) - max_visible)))
     if scroll > cursor:
         scroll = cursor
@@ -78,12 +104,22 @@ def _render_picker_canvas(
     active_spec = specs[cursor] if specs else None
     for idx in range(scroll, min(len(specs), scroll + max_visible)):
         screen_row = list_start_row + (idx - scroll)
-        if idx == cursor and screen_row < rows - 2:
+        if idx == cursor and screen_row < rows - reserved_bottom:
             y0 = int(round(screen_row * px_h / max(1, rows)))
             y1 = int(round((screen_row + 1) * px_h / max(1, rows)))
             canvas[y0:y1, 1 : max(2, split_px - 1)] = np.array([62, 48, 108], dtype=np.uint8)
 
-    # Right panel: live animated preview of the highlighted character!
+    # Right panel: larger live animated preview (cycles quirk -> signature -> emotes).
+    preview_cycle = (
+        ("quirk", None),
+        ("signature", "sparkle"),
+        ("wave", "heart"),
+        ("dance", "note"),
+        ("jump", None),
+    )
+    stage_idx = int(t / 2.2) % len(preview_cycle)
+    preview_action, preview_emote = preview_cycle[stage_idx]
+
     if split_col < cols and active_spec is not None:
         prev_w = max(8, px_w - split_px)
         prev_h = max(8, footer_px)
@@ -93,18 +129,17 @@ def _render_picker_canvas(
             panel = cover_crop_resize(raw, prev_w, prev_h)
         else:
             panel = render_scene(preview_scene, prev_h, prev_w, t)
-            preview_actions = ("idle", "dance", "signature", "jump", "wave")
-            preview_action = preview_actions[int(t / 2.2) % len(preview_actions)]
             sprite_h = snap_pixel_sprite_height(
-                max(14, int(round(prev_h * 0.64))), max(14, prev_h - 4)
+                max(16, int(round(prev_h * 0.72))), max(16, prev_h - 4)
             )
             sprite = active_spec.render_sprite(
                 target_h=sprite_h,
                 t=t,
                 walking=(preview_action == "walk"),
-                special=0.0,
+                special=1.0 if preview_action == "signature" else 0.0,
                 facing=1,
                 action=preview_action,
+                light=scene_light(preview_scene),
             )
             sh, sw = sprite.shape[:2]
             meta = SCENES.get(preview_scene, SCENES["sakura"])
@@ -122,14 +157,21 @@ def _render_picker_canvas(
                 max(1, int(round(sh * 0.045))),
                 intensity=0.28,
             )
-            alpha_blit(panel, sprite, (prev_w - sw) // 2, foot_y - jump_lift - sh + 1)
+            top_y = foot_y - jump_lift - sh + 1
+            alpha_blit(panel, sprite, (prev_w - sw) // 2, top_y)
+            if preview_emote is not None:
+                emote_y = max(4, top_y - max(3, sh // 9))
+                draw_emote(panel, preview_emote, prev_w // 2, emote_y, scale=max(1, sh // 32))
 
         canvas[:prev_h, split_px:] = panel
         div_w = max(1, px_w // 260)
         canvas[:prev_h, split_px : min(px_w, split_px + div_w)] = np.array([92, 74, 152], dtype=np.uint8)
 
     overlays: List[Overlay] = []
-    title = " ✦ ANIME STAGE — PICK CHARACTERS ✦"
+    scroll_tag = f" ({cursor + 1}/{len(specs)})" if len(specs) > max_visible else ""
+    title = f" ✦ ANIME STAGE — PICK CHARACTERS{scroll_tag} ✦"
+    if len(title) > split_col:
+        title = f" ✦ PICK CHARACTERS{scroll_tag} ✦"
     overlays.append((0, 0, title.ljust(split_col)[:split_col], (255, 214, 242), (34, 28, 66)))
 
     meta_line = (
@@ -151,13 +193,22 @@ def _render_picker_canvas(
         bg = (62, 48, 108) if is_cur else (18, 16, 36)
         overlays.append((screen_row, 0, label[: max(4, split_col - 1)], fg, bg))
 
-    if active_spec is not None and rows >= 7:
-        desc_row = rows - 3
+    if active_spec is not None and rows >= 9:
         desc = f" {active_spec.name}: {active_spec.tagline}"
-        overlays.append((desc_row, 0, desc[: max(4, split_col - 1)], (205, 196, 232), (18, 16, 36)))
+        overlays.append((rows - 4, 0, desc[: max(4, split_col - 1)], (205, 196, 232), (18, 16, 36)))
+        blurb = _trait_blurb(active_spec.id)
+        if blurb:
+            overlays.append((rows - 3, 0, blurb[: max(4, split_col - 1)], (164, 226, 210), (18, 16, 36)))
+        defn = roster.get(active_spec.id)
+        if defn is not None:
+            quirk_line = f" Quirk: {defn.quirk}"
+            overlays.append((rows - 2, 0, quirk_line[: max(4, split_col - 1)], (255, 216, 178), (18, 16, 36)))
+    elif active_spec is not None and rows >= 7:
+        desc = f" {active_spec.name}: {active_spec.tagline}"
+        overlays.append((rows - 3, 0, desc[: max(4, split_col - 1)], (205, 196, 232), (18, 16, 36)))
 
     if split_col < cols and active_spec is not None:
-        badge = f" LIVE PREVIEW: {active_spec.name} "
+        badge = f" LIVE PREVIEW: {active_spec.name} [{preview_action}] "
         overlays.append((0, split_col + 1, badge[: max(1, cols - split_col - 2)], (255, 238, 184), (24, 20, 44)))
 
     footer = " ↑↓/jk Move · Space Toggle · a All · c Clear · m Mode · b Scene · Enter Launch · q Quit"
