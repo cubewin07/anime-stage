@@ -455,7 +455,7 @@ class Humanoid:
         white = self.m("white")
         skin = self.m("skin")
         sl = self.eye_slant * outer
-        lw = 1.5  # lash weight
+        lw = 1.5 * min(1.0, 0.35 + 0.65 * w / self.eye_w)  # lash weight; lighter on the turned-away eye
 
         def P(px: float, py: float) -> Point:
             return h.pt(x + px, y + py + sl * px * 0.5)
@@ -521,7 +521,7 @@ class Humanoid:
         rise = 0.0 if state != "angry" else -2.4
         cv.lock(P(inner * 1.02, lash_y - drop * 0.9 + rise), P(0, lash_y + 1.5), P(out_ * 1.12, lash_y - drop),
                 lw * 0.42, lw * 0.62, lash, 1, n=6, belly=lw * 0.16)
-        cv.stroke([P(out_ * 1.12, lash_y - drop), P(out_ * 1.02, lash_y - drop - 2.2)], lash, 1, width=lw * 0.5)
+        cv.stroke([P(out_ * 1.12, lash_y - drop), P(out_ * 1.02, lash_y - drop - 1.5 * lw)], lash, 1, width=lw * 0.5)
 
         # Catchlights on the lit side.
         if state != "focused":

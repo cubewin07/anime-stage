@@ -16,8 +16,8 @@ from anime_stage.roster import M, CharacterDef, Traits, ramp, register
 
 
 class Dragon(Humanoid):
-    eye_w = 3.5
-    eye_h = 4.7
+    eye_w = 3.4
+    eye_h = 4.3
     blush_always = True
     default_expression = "happy"
     scale = 1.3
@@ -45,7 +45,7 @@ class Dragon(Humanoid):
         return rig
 
     def eye_centres(self, rig: Rig):
-        return (2.2, 5.0, self.eye_w), (10.2, 5.4, self.eye_w * 0.62)
+        return (1.2, 3.4, self.eye_w), (8.6, 3.5, self.eye_w * 0.66)
 
     # ------------------------------------------------------------ drawing
     def draw(self, cv: Canvas, rig: Rig) -> None:
