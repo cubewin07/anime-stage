@@ -2,6 +2,10 @@
 
 Full-screen 16-bit retro pixel-art animated anime characters designed for spare terminal panels (such as **Herdr** panes).
 
+![Four characters on the Sakura Twilight stage](docs/stage.png)
+
+![The full cast of twelve](docs/cast.png)
+
 Launch it in an unused terminal pane, pick one or multiple retro pixel-art anime characters from an interactive multi-select picker with a live preview, and let them take over 100% of the terminal window edge-to-edge.
 
 ## Features
