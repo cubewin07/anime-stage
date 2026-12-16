@@ -34,6 +34,13 @@ def sd_circle(X: np.ndarray, Y: np.ndarray, cx: float, cy: float, r: float) -> n
     return np.hypot(X - cx, Y - cy) - r
 
 
+def _clip01(a: np.ndarray) -> np.ndarray:
+    """Clamp a freshly computed array to 0..1 in place (cheaper than ``np.clip`` on small windows)."""
+    np.maximum(a, 0.0, out=a)
+    np.minimum(a, 1.0, out=a)
+    return a
+
+
 def sd_ellipse(
     X: np.ndarray, Y: np.ndarray, cx: float, cy: float, rx: float, ry: float, rot: float = 0.0
 ) -> np.ndarray:
@@ -55,7 +62,7 @@ def sd_capsule(
     wx, wy = X - a[0], Y - a[1]
     if ll < 1e-9:
         return np.hypot(wx, wy) - max(ra, rb)
-    t = np.clip((wx * ex + wy * ey) / ll, 0.0, 1.0)
+    t = _clip01((wx * ex + wy * ey) / ll)
     return np.hypot(wx - ex * t, wy - ey * t) - (ra + (rb - ra) * t)
 
 
@@ -69,7 +76,7 @@ def sd_poly(X: np.ndarray, Y: np.ndarray, pts: Sequence[Point], r: float = 0.0) 
     vjy = Vj[:, 1][:, None, None]
     wx = X[None] - V[:, 0][:, None, None]
     wy = Y[None] - vy
-    t = np.clip((wx * ex + wy * ey) / np.maximum(ex * ex + ey * ey, 1e-9), 0.0, 1.0)
+    t = _clip01((wx * ex + wy * ey) / np.maximum(ex * ex + ey * ey, 1e-9))
     bx, by = wx - ex * t, wy - ey * t
     d2 = (bx * bx + by * by).min(axis=0)
     c1 = Y[None] >= vy
@@ -90,14 +97,14 @@ def sd_ribbon(X: np.ndarray, Y: np.ndarray, pts: np.ndarray, radii: np.ndarray) 
     ra = R[:-1][:, None, None]
     dr = (R[1:] - R[:-1])[:, None, None]
     wx, wy = X[None] - ax, Y[None] - ay
-    t = np.clip((wx * ex + wy * ey) / np.maximum(ex * ex + ey * ey, 1e-9), 0.0, 1.0)
+    t = _clip01((wx * ex + wy * ey) / np.maximum(ex * ex + ey * ey, 1e-9))
     d = np.hypot(wx - ex * t, wy - ey * t) - (ra + dr * t)
     return d.min(axis=0)
 
 
 def smin(a: np.ndarray, b: np.ndarray, k: float) -> np.ndarray:
     """Smooth union of two distance fields (blend radius k)."""
-    h = np.clip(0.5 + 0.5 * (b - a) / k, 0.0, 1.0)
+    h = _clip01(0.5 + 0.5 * (b - a) / k)
     return b + (a - b) * h - k * h * (1.0 - h)
 
 
@@ -117,6 +124,20 @@ def taper(w0: float, w1: float, n: int = 6, belly: float = 0.0) -> np.ndarray:
 
 
 # --------------------------------------------------------------------------- canvas
+def _gradient(d: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """(d/dx, d/dy) of a field sampled on the pixel grid, y up; central differences inside,
+    one-sided at the borders (what ``np.gradient`` computes, without its overhead)."""
+    gx = np.empty_like(d)
+    gx[:, 1:-1] = (d[:, 2:] - d[:, :-2]) * 0.5
+    gx[:, 0] = d[:, 1] - d[:, 0]
+    gx[:, -1] = d[:, -1] - d[:, -2]
+    gy = np.empty_like(d)
+    gy[1:-1] = (d[:-2] - d[2:]) * 0.5
+    gy[0] = d[0] - d[1]
+    gy[-1] = d[-2] - d[-1]
+    return gx, gy
+
+
 class Region:
     """A clipped pixel window of the canvas with its design-space coordinates."""
 
@@ -236,23 +257,23 @@ class Canvas:
             self._cast_shadow(reg, mask, -1 if grp is None else grp, cast)
 
         if form > 0.0 and d.shape[0] >= 2 and d.shape[1] >= 2:
-            g_row, g_col = np.gradient(d)
-            gx, gy = g_col, -g_row
+            gx, gy = _gradient(d)
             inv = 1.0 / (np.sqrt(gx * gx + gy * gy) + 1e-6)
-            k = np.clip(1.0 + d / max(bevel, 1e-3), 0.0, 1.0)
+            k = _clip01(1.0 + d / max(bevel, 1e-3))
             f = (gx * self.L[0] + gy * self.L[1]) * inv * k * form
             t = np.full(d.shape, shade, dtype=np.int16)
             t += f > hi
             t -= f < lo
-            np.clip(t, 0, MAX_TONE, out=t)
-            self.tone[sl][mask] = t[mask]
+            np.maximum(t, 0, out=t)
+            np.minimum(t, MAX_TONE, out=t)
+            np.copyto(self.tone[sl], t, where=mask, casting="unsafe")
         else:
-            self.tone[sl][mask] = shade
-        self.mat[sl][mask] = mat
+            np.putmask(self.tone[sl], mask, shade)
+        np.putmask(self.mat[sl], mask, mat)
         if grp is not None:
-            self.grp[sl][mask] = grp
-            self.seq[sl][mask] = self._n
-        self.shadowed[sl][mask] = False
+            np.putmask(self.grp[sl], mask, grp)
+            np.putmask(self.seq[sl], mask, self._n)
+        np.putmask(self.shadowed[sl], mask, False)
 
     def _cast_shadow(self, reg: Region, mask: np.ndarray, grp: int, length: float) -> None:
         """Darken what lies behind `mask`, offset away from the light (down and to the far side)."""

@@ -180,8 +180,14 @@ def test_all_12_characters_actions_and_expressions() -> None:
 def test_frames_are_cached_per_animation_step() -> None:
     char = roster.get("kitsune").character()
     a = char.render(RenderState(action="idle", t=0.50, blink_seed=0.5))
-    b = char.render(RenderState(action="idle", t=0.50, blink_seed=0.5))
-    assert a is b, "same pose step should come straight from the frame cache"
+    hits, misses = char.cache.hits, char.cache.misses
+    # Animation runs on a fixed number of steps per loop, so a nearby time is the same frame.
+    b = char.render(RenderState(action="idle", t=0.51, blink_seed=0.5))
+    assert (char.cache.hits, char.cache.misses) == (hits + 1, misses)
+    assert np.array_equal(a, b)
+    # Callers own what they get back: scribbling on a frame must not poison the cache.
+    b[:] = 0
+    assert np.array_equal(a, char.render(RenderState(action="idle", t=0.50, blink_seed=0.5)))
 
 
 def test_lighting_changes_sprite_rgb() -> None:

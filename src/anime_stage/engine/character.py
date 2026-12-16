@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional, Tuple
 
@@ -35,6 +36,41 @@ class RenderState:
     squash: Tuple[float, float] = (1.0, 1.0)
 
 
+# Finished frames for every character share one pool, so a solo performer on a large pane
+# and a full cast on a small one get the same memory ceiling.
+FRAME_CACHE: LRUCache = LRUCache(maxsize=16384, max_bytes=64 * 1024 * 1024)
+_UIDS = itertools.count(1)
+
+
+class _Packed:
+    """A finished frame stored as just its non-transparent window.
+
+    A figure fills well under half of its canvas, so cropping more than doubles how many
+    frames fit in the pool; `unpack` pastes the window back into a full-size sprite.
+    """
+
+    __slots__ = ("shape", "top", "left", "crop", "nbytes")
+
+    def __init__(self, frame: np.ndarray) -> None:
+        self.shape = frame.shape
+        alpha = frame[:, :, 3] != 0
+        rows = np.flatnonzero(alpha.any(axis=1))
+        if rows.size == 0:
+            self.top = self.left = 0
+            self.crop = frame[:0, :0].copy()
+        else:
+            cols = np.flatnonzero(alpha.any(axis=0))
+            self.top, self.left = int(rows[0]), int(cols[0])
+            self.crop = frame[self.top : int(rows[-1]) + 1, self.left : int(cols[-1]) + 1].copy()
+        self.nbytes = self.crop.nbytes
+
+    def unpack(self) -> np.ndarray:
+        out = np.zeros(self.shape, dtype=np.uint8)
+        ch, cw = self.crop.shape[:2]
+        out[self.top : self.top + ch, self.left : self.left + cw] = self.crop
+        return out
+
+
 def _q(v: float, step: float) -> float:
     return round(v / step) * step
 
@@ -48,13 +84,14 @@ class Character:
         figure: Any,
         table: MaterialTable,
         motions: Optional[Mapping[str, mo.Motion]] = None,
-        cache_size: int = 640,
+        cache: Optional[LRUCache] = None,
     ) -> None:
         self.char_id = char_id
         self.figure = figure
         self.table = table
         self.motions: Dict[str, mo.Motion] = {**mo.BASE_MOTIONS, **(motions or {})}
-        self.cache: LRUCache = LRUCache(maxsize=cache_size)
+        self.cache: LRUCache = FRAME_CACHE if cache is None else cache
+        self._uid = next(_UIDS)
 
     # ------------------------------------------------------------ posing
     def motion_for(self, action: str) -> mo.Motion:
@@ -77,7 +114,8 @@ class Character:
             pose = pose.but(sway=pose.sway + 1.7 * sway)
         expr = state.expression or pose.expression or motion.expression or self.figure.default_expression
         blink = blink_state(state.t, state.blink_seed) if expression(expr).blinks else None
-        sq = (_q(max(0.6, min(1.4, state.squash[0])), 0.04), _q(max(0.6, min(1.4, state.squash[1])), 0.04))
+        # Squash is snapped around 1.0 so the resting figure is never distorted.
+        sq = tuple(round(1.0 + _q(max(0.6, min(1.4, v)) - 1.0, 0.06), 2) for v in state.squash[:2])
         return (mkey, sway, expr, blink, sq), pose, expr, blink
 
     # ------------------------------------------------------------ rendering
@@ -100,9 +138,9 @@ class Character:
     def render(self, state: RenderState, light: Light = NEUTRAL_LIGHT, size: int = SPRITE) -> np.ndarray:
         """Finished RGBA sprite `size` pixels tall, drawn natively at that size. Cached by pose."""
         size = max(8, int(size))
-        key = (self.pose(state)[0], light.cache_key(), size)
+        key = (self._uid, self.pose(state)[0], light.cache_key(), size)
 
-        def build() -> np.ndarray:
-            return resolve(self.paint(state, light, size), self.table, light)
+        def build() -> _Packed:
+            return _Packed(resolve(self.paint(state, light, size), self.table, light))
 
-        return self.cache.get_or_build(key, build)
+        return self.cache.get_or_build(key, build).unpack()

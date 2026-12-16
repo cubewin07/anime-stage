@@ -152,3 +152,15 @@ def test_humanoid_solves_ground_contact_and_draws_every_motion() -> None:
         assert (img[..., 3] > 0).sum() > 400, name
         frames.append(img)
     assert any(not np.array_equal(frames[0], f) for f in frames[1:])
+
+
+def test_frame_cache_is_bounded_by_bytes() -> None:
+    from anime_stage.engine.cache import LRUCache
+
+    cache: LRUCache = LRUCache(maxsize=100, max_bytes=4000)
+    for i in range(10):
+        cache.get_or_build(i, lambda: np.zeros(1000, dtype=np.uint8))
+    assert len(cache) == 4 and cache.nbytes == 4000
+    assert 9 in cache and 0 not in cache
+    cache.get_or_build("huge", lambda: np.zeros(9000, dtype=np.uint8))
+    assert len(cache) == 1 and "huge" in cache  # an oversized frame is still served
