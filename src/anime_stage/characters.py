@@ -152,8 +152,10 @@ class CharacterSpec:
         expression: Optional[str] = None,
         sway: int = 0,
         light: Optional[Light] = None,
+        air: Optional[float] = None,
+        landed: bool = False,
     ) -> np.ndarray:
-        """Render character as an RGBA sprite scaled to target_h."""
+        """Render character as an RGBA sprite `target_h` pixels tall."""
         if self.kind == "builtin":
             return render_builtin_sprite(
                 self.id,
@@ -169,6 +171,8 @@ class CharacterSpec:
                 expression=expression,
                 sway=sway,
                 light=light or NEUTRAL_LIGHT,
+                air=air,
+                landed=landed,
             )
         frame = self.sample_custom_frame(t)
         return scale_rgba_to_height(
@@ -294,6 +298,18 @@ class CharacterAgent:
     def sway(self) -> int:
         """Hair/tail/scarf trail opposite to horizontal motion (px, -2..2)."""
         return max(-2, min(2, int(round(-self.vx * 24.0))))
+
+    @property
+    def air(self) -> Optional[float]:
+        """Vertical velocity in -1..1 while off the ground (drives jump poses), else None."""
+        if self.y_offset <= 0.004:
+            return None
+        return max(-1.0, min(1.0, self.vy / 0.55))
+
+    @property
+    def landed(self) -> bool:
+        """True once a jump has touched down again but the action is still playing out."""
+        return self.action == "jump" and self.y_offset <= 0.004 and self.action_time > 0.25
 
     def say(self, text: str, duration: float = 2.2) -> None:
         self.chatter = text

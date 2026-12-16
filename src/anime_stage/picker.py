@@ -130,7 +130,7 @@ def _render_picker_canvas(
         else:
             panel = render_scene(preview_scene, prev_h, prev_w, t)
             sprite_h = snap_pixel_sprite_height(
-                max(16, int(round(prev_h * 0.72))), max(16, prev_h - 4)
+                max(16, int(round(prev_h * 0.86))), max(16, prev_h - 4)
             )
             sprite = active_spec.render_sprite(
                 target_h=sprite_h,
@@ -153,14 +153,14 @@ def _render_picker_canvas(
                 panel,
                 prev_w // 2,
                 min(prev_h - 1, foot_y + 1),
-                max(2, int(round(sw * 0.25))),
+                max(2, int(round(sh * 0.24))),
                 max(1, int(round(sh * 0.045))),
                 intensity=0.28,
             )
             top_y = foot_y - jump_lift - sh + 1
             alpha_blit(panel, sprite, (prev_w - sw) // 2, top_y)
             if preview_emote is not None:
-                emote_y = max(4, top_y - max(3, sh // 9))
+                emote_y = max(4, top_y + sh // 10)
                 draw_emote(panel, preview_emote, prev_w // 2, emote_y, scale=max(1, sh // 32))
 
         canvas[:prev_h, split_px:] = panel
