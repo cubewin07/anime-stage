@@ -49,6 +49,20 @@ def motion(period: float = 1.0, steps: int = 12, loop: bool = True,
     return wrap
 
 
+def extend(base: Motion, fn: Callable[[Pose, float], Pose], **changes: object) -> Motion:
+    """A variant of `base` whose poses are post-processed by fn(pose, phase)."""
+    src = base.fn
+    data = {"period": base.period, "steps": base.steps, "loop": base.loop, "expression": base.expression}
+    data.update(changes)
+    return Motion(lambda p: fn(src(p), p), **data)  # type: ignore[arg-type]
+
+
+def pulse(p: float, at: float, width: float = 0.08) -> float:
+    """A smooth 0..1..0 bump centred on phase `at` (wraps around the loop)."""
+    d = abs(((p - at + 0.5) % 1.0) - 0.5)
+    return 0.0 if d >= width else 0.5 + 0.5 * math.cos(math.pi * d / width)
+
+
 # --------------------------------------------------------------------------- shared motions
 @motion(period=3.4, steps=16)
 def idle(p: float) -> Pose:

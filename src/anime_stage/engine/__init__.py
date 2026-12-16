@@ -1,29 +1,37 @@
-"""Hi-bit pixel-art character engine: material ramps, part rigs, finishing passes."""
+"""Procedural pixel-art character engine.
 
-from anime_stage.engine.palette import Light, Material, MaterialTable, NEUTRAL_LIGHT, build_ramp
-from anime_stage.engine.parts import Part, PartLibrary, parse_parts
-from anime_stage.engine.rig import Bone, BonePose, Composed, IndexedCanvas, Pose, Skeleton, compose
-from anime_stage.engine.finish import finish
-from anime_stage.engine.downsample import half_scale
+Characters are drawn from smooth signed-distance shapes posed by a skeleton, cel-shaded
+against the scene light, and rasterised natively at whatever sprite size is requested.
+"""
+
 from anime_stage.engine.cache import LRUCache
+from anime_stage.engine.cel import resolve
+from anime_stage.engine.character import SPRITE, Character, RenderState
+from anime_stage.engine.figure import Frame, Humanoid, Rig
+from anime_stage.engine.motion import BASE_MOTIONS, Motion
+from anime_stage.engine.palette import Light, Material, MaterialTable, NEUTRAL_LIGHT, build_ramp
+from anime_stage.engine.pose import REST, Pose, keyed, mix
+from anime_stage.engine.raster import Canvas
 
 __all__ = [
-    "Bone",
-    "BonePose",
-    "Composed",
-    "IndexedCanvas",
+    "BASE_MOTIONS",
+    "Canvas",
+    "Character",
+    "Frame",
+    "Humanoid",
     "LRUCache",
     "Light",
     "Material",
     "MaterialTable",
+    "Motion",
     "NEUTRAL_LIGHT",
-    "Part",
-    "PartLibrary",
     "Pose",
-    "Skeleton",
+    "REST",
+    "RenderState",
+    "Rig",
+    "SPRITE",
     "build_ramp",
-    "compose",
-    "finish",
-    "half_scale",
-    "parse_parts",
+    "keyed",
+    "mix",
+    "resolve",
 ]

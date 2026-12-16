@@ -12,7 +12,6 @@ from anime_stage.engine.palette import NEUTRAL_LIGHT, Light
 from anime_stage.particles import ParticleSystem
 from anime_stage.scenes import SCENES, draw_foreground, render_backdrop, render_scene
 from anime_stage.sprites import (
-    MIP_H,
     alpha_blit,
     alpha_blit_tinted,
     cover_crop_resize,
@@ -30,14 +29,14 @@ def scene_light(scene_id: str) -> Light:
 
 
 def snap_pixel_sprite_height(desired_h: int, max_h: int) -> int:
-    """Snap built-in sprite height to clean pixel scales (32 mip, 64 native, 2x, 3x) when close."""
-    desired_h = max(12, desired_h)
-    candidates = [h for h in (MIP_H, MIP_H * 2, MIP_H * 4, MIP_H * 6) if h <= max_h]
-    if candidates:
-        best = min(candidates, key=lambda h: abs(h - desired_h))
-        if desired_h * 0.65 <= best <= desired_h * 1.32:
-            return best
-    return max(12, min(max_h, desired_h))
+    """Clamp a sprite height and round it to an even pixel count.
+
+    Built-in characters are rasterised natively at any height, so there is no "clean
+    scale" to snap to any more; even heights simply keep the sprite cache small while a
+    window is being resized.
+    """
+    h = max(12, min(max_h, desired_h))
+    return max(12, h - (h % 2))
 
 
 def _draw_ground_shadow(
@@ -96,8 +95,9 @@ def _render_agent_into_canvas(
     light: Light = NEUTRAL_LIGHT,
 ) -> None:
     """Render an agent's pixel contact shadow, afterimages, animated sprite, and emote."""
-    # Two discrete depth tiers keep at most 2 sprite sizes on screen at once.
-    depth_scale = 0.90 if agent.depth < 0.60 else 1.06
+    # Characters nearer the camera (deeper on the floor) are drawn a little larger. Every
+    # sprite is rasterised at its own size, so all of them share the canvas pixel grid.
+    depth_scale = 0.88 + 0.24 * max(0.0, min(1.0, agent.depth))
     raw_h = max(12, min(height - 2, int(round(base_sprite_h * depth_scale))))
     sprite_h = (
         snap_pixel_sprite_height(raw_h, height - 2)
@@ -119,6 +119,8 @@ def _render_agent_into_canvas(
         expression=agent.face,
         sway=agent.sway,
         light=light,
+        air=agent.air,
+        landed=agent.landed,
     )
     sh, sw = sprite.shape[:2]
     cx = int(round(agent.x * width))
@@ -127,7 +129,7 @@ def _render_agent_into_canvas(
 
     # Compact pixel contact shadow directly beneath the feet.
     height_shrink = max(0.45, 1.0 - agent.y_offset * 2.2)
-    shadow_rx = max(2, int(round(sw * 0.25 * height_shrink)))
+    shadow_rx = max(2, int(round(sh * 0.24 * height_shrink)))
     shadow_ry = max(1, int(round(sh * 0.045 * height_shrink)))
     _draw_ground_shadow(
         canvas, cx, min(height - 1, foot_y + 1), shadow_rx, shadow_ry, intensity=0.28 * height_shrink
@@ -145,18 +147,18 @@ def _render_agent_into_canvas(
     top_y = foot_y - lift_px - sh + 1
     left_x = cx - sw // 2
     alpha_blit(canvas, sprite, left_x, top_y)
-    # Head-top anchor (canvas px) for chatter bubbles; sprites leave ~10% headroom.
-    agent.bubble_px = (cx, max(0, top_y + sh // 10))
+    # Head-top anchor (canvas px) for chatter bubbles; sprites leave ~20% headroom.
+    agent.bubble_px = (cx, max(0, top_y + sh // 5))
 
     if agent.emote and agent.emote_timer > 0:
-        emote_y = max(4, top_y - max(3, sh // 9))
+        emote_y = max(4, top_y + sh // 10)
         draw_emote(canvas, agent.emote, cx, emote_y, scale=max(1, sh // 32))
     elif chatter_icons and agent.chatter:
         from anime_stage import roster
 
         defn = roster.get(agent.spec.id)
         accent = defn.accent if defn is not None else (240, 236, 255)
-        bubble_y = max(4, top_y - max(2, sh // 12))
+        bubble_y = max(4, top_y + sh // 9)
         draw_speech_bubble_icon(canvas, cx, bubble_y, scale=max(1, sh // 48), accent=accent)
 
 
@@ -182,7 +184,7 @@ def render_stage_frame(
 
     meta = SCENES.get(scene_id, SCENES["sakura"])
     n = len(agents)
-    scale_factor = 0.58 if n <= 3 else max(0.34, 0.56 - (n - 3) * 0.04)
+    scale_factor = 0.66 if n <= 3 else max(0.40, 0.64 - (n - 3) * 0.04)
     base_sprite_h = max(14, int(round(height * scale_factor)))
     horizon_y = int(height * meta.ground_ratio)
     floor_span = max(2, height - horizon_y - 3)
@@ -259,7 +261,7 @@ def render_grid_frame(
                     )
                     if p_part is not None:
                         p_part.render(panel, layer="bg")
-                    desired_h = max(12, int(round(cell_h * 0.62)))
+                    desired_h = max(12, int(round(cell_h * 0.72)))
                     horizon_y = min(cell_h - 3, int(round(cell_h * (meta.ground_ratio + 0.12))))
                     _render_agent_into_canvas(
                         panel, p_agent, desired_h, horizon_y, 2, cell_w, cell_h, t, light=light
@@ -274,7 +276,7 @@ def render_grid_frame(
                     if special_amt > 0.0:
                         cycle_act = "special"
                     sprite_h = snap_pixel_sprite_height(
-                        max(12, int(round(cell_h * 0.62))), max(12, cell_h - 2)
+                        max(12, int(round(cell_h * 0.72))), max(12, cell_h - 2)
                     )
                     sprite = spec.render_sprite(
                         target_h=sprite_h,
@@ -296,7 +298,7 @@ def render_grid_frame(
                         panel,
                         cell_w // 2,
                         min(cell_h - 1, foot_y + 1),
-                        max(2, int(round(sw * 0.25))),
+                        max(2, int(round(sh * 0.24))),
                         max(1, int(round(sh * 0.045))),
                         intensity=0.28,
                     )

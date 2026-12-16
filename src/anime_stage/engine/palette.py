@@ -12,10 +12,9 @@ RGB = Tuple[int, int, int]
 
 RAMP_STEPS = 5  # shade 0 = deepest shadow, 2 = base, 4 = brightest highlight
 
-# Reserved material ids inside indexed canvases.
+# Material id 0 is "no pixel"; real materials start at 1.
 EMPTY = 0
-LINE = 1
-FIRST_MATERIAL = 2
+FIRST_MATERIAL = 1
 
 INK_RGB: RGB = (24, 16, 38)
 
@@ -155,7 +154,6 @@ class MaterialTable:
     def lut(self) -> np.ndarray:
         """(256, RAMP_STEPS, 3) uint8 lookup table indexed by [material_id, shade]."""
         lut = np.zeros((256, RAMP_STEPS, 3), dtype=np.uint8)
-        lut[LINE] = INK_RGB
         for i, m in enumerate(self.materials):
             lut[i + FIRST_MATERIAL] = m.ramp
         return lut

@@ -143,7 +143,13 @@ class Humanoid:
     brow = "hair"
     blush_always = False
     shoe_len = 4.6
+    stocking_cover = 0.0  # 0 = none; >0 = legwear reaches this far up the thigh from the knee
+    stocking_band: Optional[str] = None
+    sleeve_drop = 0.0  # >0 = hanging kimono sleeves
+    sleeve_trim: Optional[str] = None
     default_expression = "neutral"
+    aspect = 1.25  # sprite canvas width / height
+    scale = 1.0  # overall size relative to the standard figure
 
     def __init__(self, table: MaterialTable) -> None:
         self.table = table
@@ -261,7 +267,7 @@ class Humanoid:
     # ================================================================== body
     def leg_materials(self, far: bool) -> Tuple[str, str, str]:
         """(thigh, shin, shoe) material names."""
-        if self.lower in ("pants", "robe"):
+        if self.lower == "pants":
             return ("bottom", "bottom", "shoe")
         return ("skin", "legwear", "shoe")
 
@@ -279,6 +285,8 @@ class Humanoid:
 
     def leg_detail(self, cv: Canvas, rig: Rig, far: bool, hipj: Point, knee: Point, ank: Point) -> None:
         """Stocking tops, boot cuffs, knee guards."""
+        if self.stocking_cover > 0.0:
+            self.stocking(cv, far, hipj, knee, self.stocking_cover, band=self.stocking_band)
 
     def shoe(self, cv: Canvas, rig: Rig, far: bool, ank: Point, ang: float, mat: str, g: int,
              base: int) -> None:
@@ -328,7 +336,7 @@ class Humanoid:
         legs_x = 0.5 * (rig.knee_n[0] + rig.knee_f[0])
         cx = 0.5 * (wl[0] + wr[0])
         hem_x = cx + (legs_x - cx) * 0.55 + rig.sway * 0.45
-        hem_y = min(wl[1], wr[1]) - length + abs(rig.bounce) * 0.25
+        hem_y = max(1.5, min(wl[1], wr[1]) - length + abs(rig.bounce) * 0.25)
         spread = flare + 0.9 * abs(rig.knee_n[0] - rig.knee_f[0]) * 0.35
         hl = (hem_x - spread, hem_y)
         hr = (hem_x + spread * (0.86 + 0.14 * rig.far), hem_y)
@@ -378,6 +386,10 @@ class Humanoid:
     def arm_detail(self, cv: Canvas, rig: Rig, far: bool, sh: Point, el: Point, hand: Point,
                    base: int) -> None:
         """Cuffs, wide sleeves, bracers."""
+        if self.sleeve_drop > 0.0:
+            front = rig.pose.arm_f_front if far else rig.pose.arm_n_front
+            self.wide_sleeve(cv, rig, el, hand, "sleeve", self.sleeve_drop, base,
+                             G_ARM_F if far else G_ARM_N, self.sleeve_trim if front else None)
 
     def neck(self, cv: Canvas, rig: Rig) -> None:
         top = rig.head.pt(rig.fx * 0.15, -self.head_r + 3.0)
@@ -725,8 +737,8 @@ class Humanoid:
         return pts
 
     # ================================================================== accessory toolkit
-    def animal_ears(self, cv: Canvas, rig: Rig, mat: str, inner: str, height: float = 12.0, width: float = 8.0,
-                    spread: float = 10.5, twitch: float = 0.0, splay: float = 0.28) -> None:
+    def animal_ears(self, cv: Canvas, rig: Rig, mat: str, inner: str, height: float = 11.5, width: float = 10.5,
+                    spread: float = 10.5, twitch: float = 0.0, splay: float = 0.18) -> None:
         """Upright triangular ears (fox, cat) on top of the head."""
         h = rig.head
         R = self.head_r
@@ -738,7 +750,7 @@ class Humanoid:
             apex = h.pt(bx + side * (splay * height) + tw * 2.0, by + height - abs(tw) * 1.5)
             a = h.pt(bx - width * 0.5 * k, by)
             b = h.pt(bx + width * 0.5 * k, by - 1.2 * side * 0.0)
-            cv.poly([a, apex, b], self.m(mat), 2, r=0.9, grp=G_HAT, form=1.0, bevel=2.2, cast=1.0)
+            cv.poly([a, apex, b], self.m(mat), 2, r=1.3, grp=G_HAT, form=1.0, bevel=2.4, cast=1.0)
             ia = h.pt(bx - width * 0.24 * k, by + 1.4)
             ib = h.pt(bx + width * 0.24 * k, by + 1.4)
             iapex = h.pt(bx + side * (splay * height) * 0.8 + tw * 1.6, by + height * 0.68 - abs(tw))
@@ -752,10 +764,10 @@ class Humanoid:
         p1 = (a[0] - length * 0.62, a[1] - 2.5)
         p2 = (a[0] - length * 0.70 + sw, a[1] + length * rise + rig.bounce * 0.6)
         pts = bezier(a, p1, p2, 9)
-        radii = np.maximum(taper(2.6, 1.6, 9, belly=fat), 0.05)
+        radii = np.maximum(taper(2.8, 2.2, 9, belly=fat), 0.05)
         m = self.m(mat)
         cv.ribbon(pts, radii, m, 2, grp=grp, form=1.0, bevel=fat * 0.7, lo=-0.3, hi=0.75)
-        cv.ribbon(pts[6:], radii[6:] * 1.02, self.m(tip), 2, grp=grp, form=1.0, bevel=fat * 0.6, lo=-0.3, hi=0.8)
+        cv.ribbon(pts[7:], radii[7:] * 1.02, self.m(tip), 2, grp=grp, form=1.0, bevel=fat * 0.6, lo=-0.3, hi=0.8)
 
     def cape(self, cv: Canvas, rig: Rig, mat: str, length: float = 40.0, width: float = 14.0, shade: int = 1,
              flutter: float = 1.0) -> None:
@@ -863,3 +875,34 @@ class Humanoid:
         skin = self.m("skin")
         cv.poly([t.pt(-2.6, top + 1.4), t.pt(0.4, top - depth * 0.50), t.pt(2.8 * rig.far, top + 1.4)], skin, 1,
                 only_grp=G_TORSO)
+
+    def spikes(self, cv: Canvas, rig: Rig, angles: Sequence[float], length: float = 8.0, width: float = 4.2,
+               mat: str = "hair", grp: int = G_HAIR_B, shade: int = 2, root: float = 0.72) -> None:
+        """Short locks radiating from the skull (angles in degrees, 90 = straight up, 180 = behind)."""
+        h = rig.head
+        R = self.head_r
+        m = self.m(mat)
+        for i, deg in enumerate(angles):
+            a = math.radians(deg)
+            ln = length * (1.0 + 0.18 * ((i * 7) % 3 - 1))
+            p0 = h.pt(math.cos(a) * R * root - rig.turn, 2.0 + math.sin(a) * R * root)
+            p2 = h.pt(math.cos(a) * (R + ln) - rig.turn + rig.sway * 0.25, 2.0 + math.sin(a) * (R + ln) - 1.0)
+            p1 = h.pt(math.cos(a + 0.22) * (R + ln * 0.25) - rig.turn, 2.0 + math.sin(a + 0.22) * (R + ln * 0.25))
+            cv.lock(p0, p1, p2, width, 0.4, m, shade, n=5, belly=0.6, grp=grp, form=1.0, bevel=self.strand(cv),
+                    lo=-0.2, hi=9.0)
+
+    def twin_tails(self, cv: Canvas, rig: Rig, length: float = 30.0, width: float = 5.0, y: float = 9.0,
+                   out: float = 0.34, curl: float = 3.0, mat: str = "hair", tie: Optional[str] = None,
+                   bun: float = 0.0) -> None:
+        """A pair of long tails tied high on each side of the head (optionally with buns)."""
+        h = rig.head
+        for side in (-1, 1):
+            k = 1.0 if side < 0 else rig.far
+            a = h.pt(side * (self.head_r + 0.5) * k - rig.turn * 1.5, y)
+            self.tail_lock(cv, rig, a, length, width, 0.9, angle=side * out, curl=side * curl, mat=mat,
+                           shade=2 if side < 0 else 1, sway_k=1.5)
+            if bun > 0.0:
+                cv.ellipse(a[0], a[1] + 1.0, bun, bun, self.m(mat), 2, grp=G_HAIR_B, form=1.0, bevel=bun * 0.8,
+                           lo=-0.3, hi=0.7)
+            if tie:
+                self.bow(cv, (a[0] - side * 1.0, a[1] - 0.5), 3.2, tie, rot=side * 0.5, grp=G_EXTRA)
