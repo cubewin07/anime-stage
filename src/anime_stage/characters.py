@@ -130,6 +130,7 @@ class CharacterSpec:
         squash_x: float = 1.0,
         squash_y: float = 1.0,
         buddy_pose: Optional[Tuple[int, bool]] = None,
+        egg_stage: Optional[int] = None,
     ) -> np.ndarray:
         """Render character as an RGBA sprite scaled to target_h."""
         if self.kind == "builtin":
@@ -145,6 +146,7 @@ class CharacterSpec:
                 squash_x=squash_x,
                 squash_y=squash_y,
                 buddy_pose=buddy_pose,
+                egg_stage=egg_stage,
             )
         frame = self.sample_custom_frame(t)
         return scale_rgba_to_height(
@@ -277,6 +279,7 @@ class CharacterAgent:
     # sprite and its panel landed on the canvas last frame, in canvas pixels
     # (x0, y0, x1, y1), so speech bubbles, hearts and name tags can be placed.
     buddy_pose: Optional[Tuple[int, bool]] = None
+    egg_stage: Optional[int] = None  # set while a companion is hatching
     sprite_box: Optional[Tuple[int, int, int, int]] = None
     region_box: Optional[Tuple[int, int, int, int]] = None
 

@@ -13,6 +13,7 @@ from anime_stage.pixel_sprites import (
     SPRITE_H,
     SPRITE_W,
     render_buddy_frame,
+    render_egg_frame,
     render_pixel_character,
 )
 
@@ -35,6 +36,7 @@ def render_builtin_sprite(
     squash_x: float = 1.0,
     squash_y: float = 1.0,
     buddy_pose: Optional[Tuple[int, bool]] = None,
+    egg_stage: Optional[int] = None,
 ) -> np.ndarray:
     """Render a crisp NEAREST-scaled RGBA retro pixel-art anime sprite.
 
@@ -42,7 +44,9 @@ def render_builtin_sprite(
     of the time-driven action animation.
     """
     _ = action_progress
-    if buddy_pose is not None:
+    if egg_stage is not None:
+        native = render_egg_frame(char_id, egg_stage)
+    elif buddy_pose is not None:
         native = render_buddy_frame(char_id, frame=buddy_pose[0], blink=buddy_pose[1])
     else:
         native = render_pixel_character(

@@ -2176,3 +2176,74 @@ def buddy_bounds(char_id: str) -> Tuple[int, int, int, int]:
     if x1 <= x0 or y1 <= y0:
         return 0, 0, SPRITE_W, SPRITE_H
     return x0, y0, x1, y1
+
+
+# ==============================================================================
+# Hatching egg (first meeting, like `/buddy` hatch)
+# ==============================================================================
+
+EGG_STAGES = 5  # 0 rest, 1 lean left, 2 lean right, 3 cracked, 4 bursting
+
+
+@lru_cache(maxsize=64)
+def _egg_base(char_id: str) -> np.ndarray:
+    rim = RIM_COLORS.get(char_id, (255, 214, 120))
+    outline = (22, 16, 38, 255)
+    shell = (255, 246, 226, 255)
+    shade = (226, 208, 186, 255)
+    spot = (rim[0], rim[1], rim[2], 255)
+    spot_dark = (int(rim[0] * 0.7), int(rim[1] * 0.7), int(rim[2] * 0.7), 255)
+    egg = np.zeros((SPRITE_H, SPRITE_W, 4), dtype=np.uint8)
+    cx, cy, ry = 15.5, 20.5, 10.5
+    for y in range(SPRITE_H):
+        dy = (y - cy) / ry
+        if abs(dy) > 1.0:
+            continue
+        rx = 8.6 * (1.0 + 0.22 * dy if dy < 0 else 1.0) * math.sqrt(max(0.0, 1.0 - dy * dy))
+        for x in range(SPRITE_W):
+            dx = abs(x - cx)
+            if dx <= rx:
+                egg[y, x] = outline if dx > rx - 1.0 or abs(dy) > 0.95 else shell
+    # Shade the right flank and add character-coloured spots.
+    inside = (egg[:, :, 3] > 0) & (egg[:, :, 0] == shell[0])
+    ys, xs = np.nonzero(inside)
+    for y, x in zip(ys, xs):
+        if x > cx + 3 and (x + y) % 2 == 0:
+            egg[y, x] = shade
+    for sx, sy, r in ((12, 15, 1.6), (19, 21, 2.1), (13, 25, 1.4), (18, 13, 1.1)):
+        for y in range(int(sy - r) - 1, int(sy + r) + 2):
+            for x in range(int(sx - r) - 1, int(sx + r) + 2):
+                if 0 <= y < SPRITE_H and 0 <= x < SPRITE_W and inside[y, x]:
+                    d = math.hypot(x - sx, y - sy)
+                    if d <= r - 0.6:
+                        egg[y, x] = spot
+                    elif d <= r:
+                        egg[y, x] = spot_dark
+    return egg
+
+
+def render_egg_frame(char_id: str, stage: int = 0) -> np.ndarray:
+    """Render a native 32x32 RGBA hatching egg tinted with the character's colour."""
+    stage = int(stage) % EGG_STAGES
+    base = _egg_base(char_id)
+    egg = np.zeros_like(base)
+    lean = {1: -1, 2: 1, 4: 1}.get(stage, 0)
+    for y in range(SPRITE_H):
+        dx = int(round(lean * (31 - y) / 8.0))
+        blit_layer(egg, base[y : y + 1], dx=dx, dy=y)
+    if stage >= 3:
+        crack = (22, 16, 38, 255)
+        path = [(9, 18), (11, 16), (13, 18), (15, 15), (17, 18), (19, 16), (21, 18), (23, 17)]
+        shift = {4: 1}.get(stage, 0)
+        for (x0, y0), (x1, y1) in zip(path[:8], path[1:8]):
+            steps = max(abs(x1 - x0), abs(y1 - y0), 1)
+            for i in range(steps + 1):
+                x = int(round(x0 + (x1 - x0) * i / steps)) + int(round(shift * (31 - y0) / 8.0))
+                y = int(round(y0 + (y1 - y0) * i / steps))
+                if 0 <= x < SPRITE_W and egg[y, x, 3] and egg[y, x, 0] > 100:
+                    egg[y, x] = crack
+        if stage == 4:
+            glow = RIM_COLORS.get(char_id, (255, 236, 150))
+            for x, y in ((6, 9), (25, 8), (4, 16), (27, 15), (15, 4), (10, 6), (21, 5)):
+                egg[y, x] = (glow[0], glow[1], glow[2], 255)
+    return _ground_bottom(egg, 31)

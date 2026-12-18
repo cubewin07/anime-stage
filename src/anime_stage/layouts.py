@@ -142,6 +142,7 @@ def _render_agent_into_canvas(
         squash_x=agent.squash_x,
         squash_y=agent.squash_y,
         buddy_pose=agent.buddy_pose,
+        egg_stage=agent.egg_stage,
     )
     sh, sw = sprite.shape[:2]
     cx = int(round(agent.x * width))

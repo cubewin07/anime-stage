@@ -14,6 +14,8 @@ from anime_stage.buddy import (
     make_minds,
     text_plate,
 )
+from anime_stage.claude_watch import ClaudeSessionWatcher
+from anime_stage.memory import BuddyMemory
 from anime_stage.characters import (
     CharacterAgent,
     CharacterRegistry,
@@ -38,6 +40,8 @@ from anime_stage.terminal import (
 _NEXT_ACTION_CYCLE = ("signature", "jump", "dash", "dance", "wave", "sleep")
 FEELS = ("buddy", "lively")
 TOAST_S = 1.8
+WATCH_POLL_S = 1.0
+MEMORY_SAVE_S = 30.0
 Renderer = Union[KittyGraphicsRenderer, HalfBlockRenderer]
 
 
@@ -72,6 +76,7 @@ def _help_overlays(
     if feel == "buddy":
         lines += [
             " Space/h: Pet  t: Talk  Tab/←→: Focus  i: Card  m: Mute ",
+            " Say a buddy's name in Claude Code and it answers       ",
             " f: Lively feel  p: Picker  l: Stage/Grid  b: Backdrop  ",
             " g: Pixel/Half  c: Scanlines  r: Random  +/-: Speed     ",
             " ?: Hide Help  q/Esc: Quit                              ",
@@ -107,6 +112,19 @@ def _toast_overlay(frame, cols: int, rows: int, text: str) -> Overlay:
     return text_plate(frame, cols, rows, 0, max(0, cols - len(label) - 1), label, attrs="3")
 
 
+def _meet(minds: List[BuddyMind], specs: List[CharacterSpec], memory: BuddyMemory, tick: int, hatch: bool) -> None:
+    """Bring remembered companions back, and hatch the ones you've never met."""
+    for mind, spec in zip(minds, specs):
+        if not memory.knows(spec.id):
+            if hatch and spec.kind == "builtin":
+                mind.start_hatch(tick)
+        elif memory.days_away(spec.id) >= 1.0:
+            mind.greet_kind = "welcome_back"
+        record = memory.meet(spec.id)
+        mind.pets = record.pets
+        mind.met = record.met
+
+
 def run_stage(
     registry: CharacterRegistry,
     initial_ids: Optional[List[str]] = None,
@@ -117,13 +135,45 @@ def run_stage(
     renderer_mode: str = "auto",
     scanlines: bool = False,
     feel: str = "buddy",
+    watch_claude: bool = True,
+    hatch: bool = True,
+    memory: Optional[BuddyMemory] = None,
 ) -> int:
     """Run the full-screen animated anime stage until the user quits.
 
     feel="buddy" plays the characters like the Claude Code companion: they stay put,
     breathe on a slow tick, blink, fidget, chat in speech bubbles and love being
     petted. feel="lively" is the action-packed mode with dashes, jumps and VFX.
+
+    In buddy feel, companions you meet for the first time hatch from an egg, are
+    remembered between runs (pets, last visit), and - with watch_claude - react to
+    the newest local Claude Code session and answer when called by name.
     """
+    memory = memory if memory is not None else BuddyMemory.load()
+    watcher = ClaudeSessionWatcher() if watch_claude else None
+    try:
+        return _run_stage(
+            registry, initial_ids, mode, scene_id, fps, open_picker_first,
+            renderer_mode, scanlines, feel, watcher, hatch, memory,
+        )
+    finally:
+        memory.save()
+
+
+def _run_stage(
+    registry: CharacterRegistry,
+    initial_ids: Optional[List[str]],
+    mode: str,
+    scene_id: str,
+    fps: int,
+    open_picker_first: bool,
+    renderer_mode: str,
+    scanlines: bool,
+    feel: str,
+    watcher: Optional[ClaudeSessionWatcher],
+    hatch: bool,
+    memory: BuddyMemory,
+) -> int:
     rng = random.Random()
     crt_enabled = scanlines
     renderer: Renderer = _make_renderer(renderer_mode, scanlines=crt_enabled)
@@ -181,6 +231,9 @@ def run_stage(
         sim_time = 0.0
         minds: List[BuddyMind] = make_minds(specs)
         director = SpeechDirector(rng)
+        _meet(minds, specs, memory, 0, hatch and current_feel == "buddy")
+        next_watch = 0.0
+        next_save = time.monotonic() + MEMORY_SAVE_S
         last_tick = time.monotonic()
         renderer.invalidate()
 
@@ -193,6 +246,7 @@ def run_stage(
             agents, panel_agents, panel_particles = build_cast(specs)
             stage_particles.clear()
             minds = make_minds(specs)
+            _meet(minds, specs, memory, tick_now(), hatch and current_feel == "buddy")
             director.reset(tick_now(), greet=True)
             focus = 0
             show_card = False
@@ -214,9 +268,13 @@ def run_stage(
             if current_feel == "buddy":
                 tick = tick_now()
                 view_agents = agents if current_mode == "stage" else panel_agents
+                if watcher is not None and loop_start >= next_watch:
+                    next_watch = loop_start + WATCH_POLL_S
+                    director.observe(watcher.poll(), minds, tick, focus=focus)
                 director.update(minds, tick, focus=focus, scene_id=current_scene)
                 for agent, mind in zip(view_agents, minds):
                     agent.buddy_pose = mind.pose(tick)
+                    agent.egg_stage = mind.egg_stage(tick)
                 if current_mode == "stage":
                     frame = render_stage_frame(agents, current_scene, px_w, px_h, sim_time)
                 else:
@@ -233,6 +291,7 @@ def run_stage(
                     focus=focus if len(specs) > 1 else None,
                     show_card=show_card,
                     muted=director.muted,
+                    now=time.time(),
                 )
             elif current_mode == "stage":
                 update_agent_interactions(agents, dt, rng, particles=stage_particles)
@@ -275,6 +334,10 @@ def run_stage(
                     muted=director.muted,
                 )
             renderer.present(frame, overlays=overlays or None, cols=cols, rows=rows)
+
+            if loop_start >= next_save:
+                next_save = loop_start + MEMORY_SAVE_S
+                memory.save()
 
             elapsed = time.monotonic() - loop_start
             wait = max(0.0, frame_interval - elapsed)
@@ -321,8 +384,11 @@ def run_stage(
                 if buddy_feel:
                     director.react(minds, focus, "scene", tick_now(), scene_id=current_scene, chance=0.6)
             elif buddy_feel and key in ("SPACE", "h"):
-                minds[focus % len(minds)].pet(tick_now())
-                director.react(minds, focus, "pet", tick_now(), chance=0.5)
+                petted = minds[focus % len(minds)]
+                if not petted.hatching(tick_now()):
+                    petted.pet(tick_now())
+                    petted.pets = memory.pet(specs[focus % len(specs)].id)
+                    director.react(minds, focus, "pet", tick_now(), chance=0.5)
             elif buddy_feel and key == "t":
                 if director.muted:
                     toast = ("speech is muted · m to unmute", loop_start + TOAST_S)

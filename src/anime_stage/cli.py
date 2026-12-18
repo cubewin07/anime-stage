@@ -139,6 +139,16 @@ def build_parser() -> argparse.ArgumentParser:
         "chat and love pets. 'lively': dashes, jumps, dances and VFX",
     )
     parser.add_argument(
+        "--no-watch",
+        action="store_true",
+        help="Don't let buddies react to your local Claude Code session",
+    )
+    parser.add_argument(
+        "--no-hatch",
+        action="store_true",
+        help="Skip the hatching egg when meeting a buddy for the first time",
+    )
+    parser.add_argument(
         "--renderer",
         choices=["auto", "kitty", "halfblock"],
         default="auto",
@@ -217,6 +227,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         renderer_mode=args.renderer,
         scanlines=args.scanlines,
         feel=args.feel,
+        watch_claude=not args.no_watch,
+        hatch=not args.no_hatch,
     )
 
 

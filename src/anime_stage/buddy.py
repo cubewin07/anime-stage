@@ -10,7 +10,11 @@ Code prompt:
 * While it is talking or being petted it gets excited and cycles its poses.
 * Petting makes hearts float up and out over ~2.5 s.
 * It has a name tag (italic, dim; inverted when focused), a rarity with stars and
-  colour, and five stats, all rolled deterministically so your companion is yours.
+  colour, five stats and a 1% chance of being shiny, all rolled deterministically so
+  your companion is yours.
+* The first time you meet, it hatches from an egg and shows you its card.
+* It notices your Claude Code session (see claude_watch.py) and answers when you say
+  its name in a prompt.
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ import getpass
 import hashlib
 import math
 import random
+import re
 import textwrap
 from collections import deque
 from dataclasses import dataclass, field
@@ -40,6 +45,11 @@ TICK_S = 0.5  # one pose step every 500 ms
 BUBBLE_SHOW = 20  # ticks a speech bubble stays up (~10 s)
 FADE_WINDOW = 6  # for the last ~3 s the bubble dims
 PET_BURST_TICKS = 5  # hearts float for ~2.5 s after a pet
+HATCH_TICKS = 10  # the egg wobbles, cracks and bursts over ~5 s
+HATCH_CARD_TICKS = 16  # then the new companion's card stays up ~8 s
+# Egg stage per hatch tick: wobble, wobble harder, crack, burst.
+HATCH_SEQUENCE: Tuple[int, ...] = (0, 1, 0, 2, 1, 2, 3, 3, 4, 4)
+SHINY_CHANCE = 0.01
 
 # Mostly rest (0), an occasional fidget (1, 2) and one blink (-1, drawn on the rest
 # frame) per 15-tick (7.5 s) loop.
@@ -66,6 +76,7 @@ NARROW_QUIP_CAP = 24
 
 INACTIVE: RGB = (153, 153, 153)
 HEART_COLOR: RGB = (175, 135, 255)  # theme "autoAccept"
+SHINY_COLOR: RGB = (255, 230, 120)
 TEXT_COLOR: RGB = (236, 236, 240)
 PANEL_BG: RGB = (24, 23, 30)
 
@@ -148,6 +159,7 @@ class BuddyProfile:
     rarity: str
     stats: Tuple[Tuple[str, int], ...]
     personality: str
+    shiny: bool = False
 
     @property
     def color(self) -> RGB:
@@ -192,6 +204,7 @@ def roll_profile(char_id: str, name: str = "", kind: str = "builtin", owner: Opt
     rng = _seeded_rng(owner if owner is not None else _owner(), char_id, _SALT)
     rarity = rng.choices(RARITIES, weights=[RARITY_WEIGHTS[r] for r in RARITIES])[0]
     stats = roll_stats(rng, rarity)
+    shiny = rng.random() < SHINY_CHANCE
     soul = SOULS.get(char_id) if kind == "builtin" else None
     if soul is None:
         soul = Soul(name or char_id, "Imported from your collection. Has opinions about it.")
@@ -203,6 +216,7 @@ def roll_profile(char_id: str, name: str = "", kind: str = "builtin", owner: Opt
         rarity=rarity,
         stats=stats,
         personality=soul.personality,
+        shiny=shiny,
     )
 
 
@@ -227,6 +241,22 @@ _GENERIC_LINES: Dict[str, Tuple[str, ...]] = {
     "pet": ("*happy wiggle*", "again!", "hehe.", "ok that was nice."),
     "poke": ("hm?", "you rang?", "*blinks at you*", "yes? i'm listening."),
     "scene": ("ooh, new view.", "i like it here.", "*looks around*"),
+    "hatch": ("*blinks* ...hi. are you mine?", "*crawls out of the shell* hello!", "i'm new here. what's a terminal?"),
+    "welcome_back": ("you're back! i missed you.", "oh! it's been a while.", "*perks up* there you are."),
+    "called": ("you said my name?", "*ears up* yes?", "that's me!", "present!"),
+    # Reactions to the Claude Code session running next door.
+    "error": (
+        "ooh. that one stung.",
+        "errors are just plot twists.",
+        "*winces* red text.",
+        "it'll work on the next try. probably.",
+    ),
+    "commit": ("committed! *tiny applause*", "another one in the history books.", "ship it ship it ship it.", "*salutes the commit*"),
+    "pr": ("a pull request! so official.", "*fans self* a PR.", "may your reviewers be kind."),
+    "test": ("tests running... *holds breath*", "come on, green. come on.", "*crosses tiny fingers*"),
+    "done": ("nice turn.", "that went well, i think.", "*nods approvingly*", "all done? good job, both of you."),
+    "edit": ("ooh, fresh code.", "*peeks at the diff*", "careful, that file bites."),
+    "bash": ("*watches the terminal scroll*", "so many commands.", "beep boop, says the shell."),
 }
 
 _CHARACTER_LINES: Dict[str, Dict[str, Tuple[str, ...]]] = {
@@ -243,6 +273,8 @@ _CHARACTER_LINES: Dict[str, Dict[str, Tuple[str, ...]]] = {
         ),
         "pet": ("*happy fox noises*", "ears are a premium service.", "mm. acceptable. continue.", "my tail approves."),
         "poke": ("*ears twitch*", "the shrine is open. what do you seek?"),
+        "error": ("a curse! i'll fetch the charms.",),
+        "commit": ("i blessed that commit. probably.",),
     },
     "neko": {
         "greet": ("yo. pane's live.", "*lowers headphones* oh hey."),
@@ -257,6 +289,8 @@ _CHARACTER_LINES: Dict[str, Dict[str, Tuple[str, ...]]] = {
         ),
         "pet": ("*purrs at 128 bpm*", "behind the ears. yes. there.", "+1 to vibes.", "ok ok, you can stay."),
         "poke": ("*slides one headphone off*", "requests? i take requests."),
+        "error": ("record scratch.",),
+        "done": ("and that's a wrap. *drops mic*",),
     },
     "ronin": {
         "greet": ("you have returned.", "*nods once*"),
@@ -271,6 +305,8 @@ _CHARACTER_LINES: Dict[str, Dict[str, Tuple[str, ...]]] = {
         ),
         "pet": ("...this is unnecessary.", "*does not smile. mostly.*", "hm. fine.", "do not tell the others."),
         "poke": ("speak.", "*hand moves to hilt* ...oh. it's you."),
+        "error": ("a misstep. breathe. strike again.",),
+        "commit": ("clean.",),
     },
     "witch": {
         "greet": ("the stars said you'd come!", "*waves staff* hiii!"),
@@ -285,6 +321,8 @@ _CHARACTER_LINES: Dict[str, Dict[str, Tuple[str, ...]]] = {
         ),
         "pet": ("*giggles*", "hehe, that tickles!", "+10 mana!", "careful, the hat!"),
         "poke": ("yes yes? need a spell?", "*peeks out from under the hat*"),
+        "error": ("the stars did NOT foresee that.",),
+        "test": ("i'm casting pass-the-tests!",),
     },
     "mecha": {
         "greet": ("OPERATOR DETECTED. HELLO.", "*boot chime* ready!"),
@@ -299,6 +337,8 @@ _CHARACTER_LINES: Dict[str, Dict[str, Tuple[str, ...]]] = {
         ),
         "pet": ("AFFECTION DETECTED.", "*happy beeps*", "chassis warmth +3°.", "logging this as a core memory."),
         "poke": ("AWAITING ORDERS.", "*visor brightens* yes?"),
+        "error": ("ERROR DETECTED. DEPLOYING HUGS.",),
+        "test": ("RUNNING DIAGNOSTICS...",),
     },
     "slime": {
         "greet": ("blub! (hello!)", "*bounces* you're here!"),
@@ -313,6 +353,8 @@ _CHARACTER_LINES: Dict[str, Dict[str, Tuple[str, ...]]] = {
         ),
         "pet": ("*happy wobble*", "squishhh~", "blub blub!", "*melts a little*"),
         "poke": ("blub?", "*boing*"),
+        "error": ("*wobbles nervously*",),
+        "done": ("*happy bounce*",),
     },
 }
 
@@ -338,6 +380,13 @@ _TIME_LINES: Dict[str, Tuple[str, ...]] = {
 LONG_SESSION_TICKS = int(2 * 3600 / TICK_S)
 
 
+def mentions(text: str, name: str) -> bool:
+    """Whether a prompt addresses a companion by name (whole word, any case)."""
+    if not text or not name:
+        return False
+    return re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", text, flags=re.IGNORECASE) is not None
+
+
 def pick_line(
     char_id: str,
     kind: str,
@@ -356,6 +405,8 @@ def pick_line(
     else:
         pool += list(own.get(kind, ())) * 2
         pool += list(_GENERIC_LINES.get(kind, _GENERIC_LINES["idle"]))
+        if kind in ("greet", "welcome_back", "hatch"):
+            pool = list(own.get(kind, ())) * 2 + list(_GENERIC_LINES.get(kind, ()))
         if kind == "idle":
             if hour is not None and 0 <= hour < 5:
                 pool += list(_TIME_LINES["late"]) * 2
@@ -382,6 +433,33 @@ class BuddyMind:
     reaction_tick: int = 0
     pet_tick: Optional[int] = None
     recent: Deque[str] = field(default_factory=lambda: deque(maxlen=8))
+    pets: int = 0
+    met: Optional[float] = None
+    greet_kind: str = "greet"
+    hatch_tick: Optional[int] = None
+    card_until: int = -1
+    _announced_hatch: bool = True
+
+    def start_hatch(self, tick: int) -> None:
+        self.hatch_tick = tick
+        self._announced_hatch = False
+        self.greet_kind = "hatch"
+
+    def hatching(self, tick: int) -> bool:
+        return self.hatch_tick is not None and tick - self.hatch_tick < HATCH_TICKS
+
+    def egg_stage(self, tick: int) -> Optional[int]:
+        if not self.hatching(tick) or self.hatch_tick is None:
+            return None
+        return HATCH_SEQUENCE[max(0, tick - self.hatch_tick)]
+
+    def just_hatched(self, tick: int) -> bool:
+        """True once, on the first tick after the egg bursts."""
+        if self._announced_hatch or self.hatch_tick is None or self.hatching(tick):
+            return False
+        self._announced_hatch = True
+        self.card_until = tick + HATCH_CARD_TICKS
+        return True
 
     def say(self, text: str, tick: int) -> None:
         self.reaction = text
@@ -453,6 +531,7 @@ class SpeechDirector:
         self.last_speaker: Optional[int] = None
         self._greet_at: Optional[int] = None
         self._next_ambient = 0
+        self._next_session_react = 0
         self.reset(start_tick, greet=greet)
 
     def reset(self, tick: int, greet: bool = True) -> None:
@@ -475,12 +554,23 @@ class SpeechDirector:
     ) -> None:
         for mind in minds:
             mind.update(tick)
+        hatched = [i for i, m in enumerate(minds) if m.just_hatched(tick)]
+        if any(m.hatching(tick) for m in minds):
+            return
+        if hatched and not self.muted:
+            self._greet_at = None
+            self._speak(minds, hatched[0], "hatch", tick, scene_id)
+            return
         if self.muted or not minds or any(m.speaking(tick) for m in minds):
             return
         if self._greet_at is not None:
             if tick >= self._greet_at:
                 self._greet_at = None
-                self._speak(minds, focus % len(minds), "greet", tick, scene_id)
+                idx = focus % len(minds)
+                returning = [i for i, m in enumerate(minds) if m.greet_kind == "welcome_back"]
+                if returning:
+                    idx = returning[0]
+                self._speak(minds, idx, minds[idx].greet_kind, tick, scene_id)
             return
         if tick >= self._next_ambient:
             others = [i for i in range(len(minds)) if i != self.last_speaker]
@@ -501,6 +591,50 @@ class SpeechDirector:
             return None
         self._greet_at = None
         return self._speak(minds, idx % len(minds), kind, tick, scene_id)
+
+    # Session reactions: how likely a companion is to comment, strongest first.
+    SESSION_CHANCE: Tuple[Tuple[str, float], ...] = (
+        ("error", 0.7),
+        ("commit", 0.9),
+        ("pr", 0.9),
+        ("test", 0.5),
+        ("done", 0.35),
+        ("edit", 0.12),
+        ("bash", 0.06),
+    )
+    SESSION_GAP = 30  # at least ~15 s between unprompted session remarks
+
+    def observe(
+        self,
+        events: Sequence[object],
+        minds: Sequence[BuddyMind],
+        tick: int,
+        focus: int = 0,
+    ) -> Optional[str]:
+        """React to what just happened in the Claude Code session, like the companion does."""
+        if self.muted or not minds or not events:
+            return None
+        if any(m.hatching(tick) for m in minds):
+            return None
+        for event in events:
+            if getattr(event, "kind", "") != "prompt":
+                continue
+            text = getattr(event, "text", "")
+            for idx, mind in enumerate(minds):
+                if mentions(text, mind.profile.nickname):
+                    self._next_session_react = tick + self.SESSION_GAP
+                    return self._speak(minds, idx, "called", tick, None)
+        if tick < self._next_session_react or any(m.speaking(tick) for m in minds):
+            return None
+        kinds = {getattr(e, "kind", "") for e in events}
+        for kind, chance in self.SESSION_CHANCE:
+            if kind in kinds:
+                self._next_session_react = tick + self.SESSION_GAP
+                if self.rng.random() > chance:
+                    return None
+                idx = focus % len(minds) if self.rng.random() < 0.5 else self.rng.randrange(len(minds))
+                return self._speak(minds, idx, kind, tick, None)
+        return None
 
     def _speak(
         self,
@@ -741,6 +875,33 @@ def heart_overlays(frame_idx: int, anchor: CellBox, region: CellBox) -> List[Ove
     return overlays
 
 
+_SPARKLE_SPOTS: Tuple[Tuple[float, float], ...] = ((-0.1, 0.15), (1.05, 0.3), (0.2, -0.05), (0.95, 0.75), (-0.05, 0.6))
+
+
+def sparkle_overlays(tick: int, anchor: CellBox, region: CellBox) -> List[Overlay]:
+    """Shiny companions twinkle: two of five spots light up each tick."""
+    overlays: List[Overlay] = []
+    for i, (fx, fy) in enumerate(_SPARKLE_SPOTS):
+        phase = (tick + i * 2) % 5
+        if phase > 1:
+            continue
+        col = anchor.left + int(round(fx * (anchor.width - 1)))
+        row = anchor.top + int(round(fy * (anchor.height - 1)))
+        if region.left <= col <= region.right and region.top <= row <= region.bottom:
+            overlays.append((row, col, "✦" if phase == 0 else "·", SHINY_COLOR, None, "1"))
+    return overlays
+
+
+def _ago(seconds: float) -> str:
+    days = int(seconds // 86400)
+    if days >= 1:
+        return f"{days} day{'s' if days != 1 else ''} ago"
+    hours = int(seconds // 3600)
+    if hours >= 1:
+        return f"{hours}h ago"
+    return "today"
+
+
 def _name_row(anchor: CellBox, region: CellBox) -> int:
     return min(anchor.bottom + 1, region.bottom)
 
@@ -752,8 +913,10 @@ def name_overlay(
     anchor: CellBox,
     region: CellBox,
     focused: bool,
+    hatching: bool = False,
 ) -> Overlay:
-    text = f" {profile.nickname} " if focused else profile.nickname
+    nickname = "???" if hatching else profile.nickname
+    text = f" {nickname} " if focused else nickname
     text = text[: max(1, region.width)]
     row = _name_row(anchor, region)
     center = (anchor.left + anchor.right + 1) // 2
@@ -780,13 +943,24 @@ def inline_quip_overlay(
     return (row, col, text, INACTIVE if fading else color, None, "3")
 
 
-def card_rows(profile: BuddyProfile, inner_w: int) -> List[List[Tuple[str, RGB, str]]]:
+def card_rows(
+    profile: BuddyProfile,
+    inner_w: int,
+    pets: int = 0,
+    met: Optional[float] = None,
+    now: Optional[float] = None,
+) -> List[List[Tuple[str, RGB, str]]]:
     """Contents of the stats card, like the one `/buddy` shows."""
     text_w = max(8, inner_w - 2)
     badge = f"{profile.stars} {profile.rarity.upper()}"
-    gap = max(1, text_w - len(badge) - len(profile.species))
+    shiny = " ✦ SHINY" if profile.shiny else ""
+    gap = max(1, text_w - len(badge) - len(shiny) - len(profile.species))
     rows: List[List[Tuple[str, RGB, str]]] = [
-        [(" " + badge, profile.color, "1"), (" " * gap + profile.species, INACTIVE, "")],
+        [
+            (" " + badge, profile.color, "1"),
+            (shiny, SHINY_COLOR, "1"),
+            (" " * gap + profile.species, INACTIVE, ""),
+        ],
         [],
         [(" " + profile.nickname, profile.color, "1")],
     ]
@@ -804,6 +978,11 @@ def card_rows(profile: BuddyProfile, inner_w: int) -> List[List[Tuple[str, RGB, 
                 (f" {value:>3}", TEXT_COLOR, ""),
             ]
         )
+    if met is not None:
+        rows.append([])
+        when = _ago(max(0.0, (now if now is not None else met) - met))
+        hearts = f" {HEART} {pets} pet{'s' if pets != 1 else ''}"
+        rows.append([(hearts, HEART_COLOR, ""), (f" · met {when}", INACTIVE, "3")])
     return rows
 
 
@@ -813,11 +992,14 @@ def card_overlays(
     profile: BuddyProfile,
     anchor: CellBox,
     region: CellBox,
+    pets: int = 0,
+    met: Optional[float] = None,
+    now: Optional[float] = None,
 ) -> List[Overlay]:
     width = min(36, region.width - 2)
     if width < 26:
         return []
-    rows = card_rows(profile, width - 2)
+    rows = card_rows(profile, width - 2, pets=pets, met=met, now=now)
     if len(rows) + 2 > region.height:
         rows = [r for r in rows if r]  # drop spacer rows first
     if len(rows) + 2 > region.height:
@@ -843,6 +1025,7 @@ def compose_companion_ui(
     focus: Optional[int] = None,
     show_card: bool = False,
     muted: bool = False,
+    now: Optional[float] = None,
 ) -> List[Overlay]:
     """Paint text backings into `frame` and return overlays for name tags, hearts, bubbles and card.
 
@@ -879,17 +1062,28 @@ def compose_companion_ui(
         if layout is not None and layout.inline:
             names.append(inline_quip_overlay(frame, grid, layout, mind.profile.color, fading, region))
         else:
-            names.append(name_overlay(frame, grid, mind.profile, box, region, focused=(focus == idx)))
+            names.append(
+                name_overlay(
+                    frame, grid, mind.profile, box, region, focused=(focus == idx), hatching=mind.hatching(tick)
+                )
+            )
+        if mind.profile.shiny and not mind.hatching(tick):
+            hearts.extend(sparkle_overlays(tick, box, region))
         heart_idx = mind.heart_frame(tick)
         if heart_idx is not None:
             hearts.extend(heart_overlays(heart_idx, box, region))
         if layout is not None and not layout.inline:
             bubbles.extend(bubble_overlays(frame, grid, layout, mind.profile.color, fading))
 
+    chosen = None
     if show_card and entries:
         chosen = next((e for e in entries if e[0] == (focus or 0)), entries[0])
+    else:
+        # A freshly hatched companion shows you its card for a few seconds.
+        chosen = next((e for e in entries if e[2].card_until > tick), None)
+    if chosen is not None:
         _, _, mind, box, region = chosen
-        card = card_overlays(frame, grid, mind.profile, box, region)
+        card = card_overlays(frame, grid, mind.profile, box, region, pets=mind.pets, met=mind.met, now=now)
 
     return names + hearts + bubbles + card
 
