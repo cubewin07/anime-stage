@@ -2008,3 +2008,171 @@ def render_pixel_character(
 
     fn = _RENDERERS.get(char_id, _render_slime)
     return fn(t, resolved, special)
+
+
+# ==============================================================================
+# Calm companion poses (Claude Code /buddy feel)
+# ==============================================================================
+#
+# The buddy companion never runs around. It has exactly three poses: a resting
+# frame it holds most of the time, and two tiny fidgets (a tail flick, a nod),
+# plus a blink that is drawn on the resting frame. These builders reuse the
+# hand-drawn layers above so every character gets the same treatment.
+
+BUDDY_FRAME_COUNT = 3
+
+
+def _buddy_eyes(blink: bool, rest: str = "normal") -> str:
+    return "blink" if blink else rest
+
+
+def _buddy_kitsune(frame: int, blink: bool) -> np.ndarray:
+    canvas = np.zeros((SPRITE_H, SPRITE_W, 4), dtype=np.uint8)
+    head = _head_eye_override(
+        _compiled("kitsune_head"),
+        _buddy_eyes(blink),
+        _KITSUNE_PAL["S"],
+        _KITSUNE_PAL["E"],
+        _KITSUNE_PAL["e"],
+        _KITSUNE_PAL["h"],
+        eye_row=11,
+        lx=11,
+        rx=18,
+    )
+    tail = _compiled("kitsune_tail_low" if frame == 1 else "kitsune_tail_up")
+    blit_layer(canvas, tail)
+    blit_layer(canvas, _compiled("kitsune_stand"))
+    blit_layer(canvas, head, dy=1 if frame == 2 else 0)
+    return _ground_bottom(canvas, 31)
+
+
+def _buddy_neko(frame: int, blink: bool) -> np.ndarray:
+    canvas = np.zeros((SPRITE_H, SPRITE_W, 4), dtype=np.uint8)
+    head = _head_eye_override(
+        _compiled("neko_head"),
+        _buddy_eyes(blink),
+        _NEKO_PAL["S"],
+        _NEKO_PAL["E"],
+        _NEKO_PAL["e"],
+        _NEKO_PAL["h"],
+        eye_row=10,
+        lx=11,
+        rx=18,
+    )
+    tail = _compiled("neko_tail_b" if frame == 1 else "neko_tail_a")
+    blit_layer(canvas, tail)
+    blit_layer(canvas, _compiled("neko_stand"))
+    blit_layer(canvas, head, dy=1 if frame == 2 else 0)
+    return _ground_bottom(canvas, 31)
+
+
+def _buddy_ronin(frame: int, blink: bool) -> np.ndarray:
+    canvas = np.zeros((SPRITE_H, SPRITE_W, 4), dtype=np.uint8)
+    head = _head_eye_override(
+        _compiled("ronin_head"),
+        _buddy_eyes(blink, rest="fierce"),
+        _RONIN_PAL["S"],
+        _RONIN_PAL["E"],
+        _RONIN_PAL["e"],
+        _RONIN_PAL["h"],
+        eye_row=10,
+        lx=11,
+        rx=18,
+    )
+    scarf = _compiled("ronin_scarf_b" if frame == 1 else "ronin_scarf_a")
+    head_dy = 1 if frame == 2 else 0
+    blit_layer(canvas, _compiled("ronin_stand"))
+    blit_layer(canvas, head, dy=head_dy)
+    blit_layer(canvas, scarf, dy=head_dy)
+    return _ground_bottom(canvas, 31)
+
+
+def _buddy_witch(frame: int, blink: bool) -> np.ndarray:
+    canvas = np.zeros((SPRITE_H, SPRITE_W, 4), dtype=np.uint8)
+    head = _head_eye_override(
+        _compiled("witch_head"),
+        _buddy_eyes(blink),
+        _WITCH_PAL["S"],
+        _WITCH_PAL["E"],
+        _WITCH_PAL["e"],
+        _WITCH_PAL["h"],
+        eye_row=12,
+        lx=11,
+        rx=18,
+    )
+    cape = _compiled("witch_cape_b" if frame == 1 else "witch_cape_a")
+    blit_layer(canvas, cape)
+    blit_layer(canvas, _compiled("witch_stand"))
+    blit_layer(canvas, _compiled("witch_staff"), dy=-1 if frame == 2 else 0)
+    blit_layer(canvas, head)
+    return _ground_bottom(canvas, 31)
+
+
+def _buddy_mecha(frame: int, blink: bool) -> np.ndarray:
+    canvas = np.zeros((SPRITE_H, SPRITE_W, 4), dtype=np.uint8)
+    head = _compiled("mecha_head").copy()
+    if blink:
+        # Visor dims to a thin line: the robot's version of closing its eyes.
+        head[9:11, 11:14] = _MECHA_PAL["K"]
+        head[9:11, 16:19] = _MECHA_PAL["K"]
+        head[10, 11:14] = _MECHA_PAL["v"]
+        head[10, 16:19] = _MECHA_PAL["v"]
+    elif frame == 1:
+        # Visor glint sweeps across the lenses.
+        head[10, 11:13] = _MECHA_PAL["W"]
+        head[10, 13] = _MECHA_PAL["v"]
+        head[10, 16:18] = _MECHA_PAL["W"]
+        head[10, 18] = _MECHA_PAL["v"]
+    blit_layer(canvas, _compiled("mecha_stand"))
+    blit_layer(canvas, head, dy=1 if frame == 2 else 0)
+    return _ground_bottom(canvas, 31)
+
+
+def _buddy_slime(frame: int, blink: bool) -> np.ndarray:
+    # Like the buddy blob: rest, puff out wide, pull in tall.
+    key = ("slime_idle", "slime_squish", "slime_stretch")[frame]
+    canvas = _compiled(key).copy()
+    if blink and frame == 0:
+        body = _SLIME_PAL["C"]
+        lid = _SLIME_PAL["E"]
+        for x0 in (11, 19):
+            canvas[14:17, x0 : x0 + 4] = body
+            canvas[15, x0 : x0 + 4] = lid
+    return _ground_bottom(canvas, 31)
+
+
+_BUDDY_RENDERERS = {
+    "kitsune": _buddy_kitsune,
+    "neko": _buddy_neko,
+    "ronin": _buddy_ronin,
+    "witch": _buddy_witch,
+    "mecha": _buddy_mecha,
+    "slime": _buddy_slime,
+}
+
+
+def render_buddy_frame(char_id: str, frame: int = 0, blink: bool = False) -> np.ndarray:
+    """Render a native 32x32 calm companion pose: 0 = rest, 1/2 = fidgets, blink on rest."""
+    fn = _BUDDY_RENDERERS.get(char_id, _buddy_slime)
+    return fn(int(frame) % BUDDY_FRAME_COUNT, bool(blink))
+
+
+@lru_cache(maxsize=32)
+def buddy_bounds(char_id: str) -> Tuple[int, int, int, int]:
+    """Union (x0, y0, x1, y1) of visible pixels over every companion pose.
+
+    Speech bubbles and name tags anchor to this, so they stay put while the sprite
+    fidgets instead of hopping a row every time it nods.
+    """
+    x0, y0, x1, y1 = SPRITE_W, SPRITE_H, 0, 0
+    for frame in range(BUDDY_FRAME_COUNT):
+        for blink in (False, True):
+            alpha = render_buddy_frame(char_id, frame, blink)[:, :, 3] > 0
+            ys = np.flatnonzero(alpha.any(axis=1))
+            xs = np.flatnonzero(alpha.any(axis=0))
+            if ys.size and xs.size:
+                x0, y0 = min(x0, int(xs[0])), min(y0, int(ys[0]))
+                x1, y1 = max(x1, int(xs[-1]) + 1), max(y1, int(ys[-1]) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return 0, 0, SPRITE_W, SPRITE_H
+    return x0, y0, x1, y1

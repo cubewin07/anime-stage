@@ -129,6 +129,7 @@ class CharacterSpec:
         action_progress: float = 0.0,
         squash_x: float = 1.0,
         squash_y: float = 1.0,
+        buddy_pose: Optional[Tuple[int, bool]] = None,
     ) -> np.ndarray:
         """Render character as an RGBA sprite scaled to target_h."""
         if self.kind == "builtin":
@@ -143,6 +144,7 @@ class CharacterSpec:
                 action_progress=action_progress,
                 squash_x=squash_x,
                 squash_y=squash_y,
+                buddy_pose=buddy_pose,
             )
         frame = self.sample_custom_frame(t)
         return scale_rgba_to_height(
@@ -271,6 +273,12 @@ class CharacterAgent:
     afterimages: List[Tuple[float, float, int, float]] = field(default_factory=list)
     emit_accum: float = 0.0
     ground_y_norm: float = 0.85
+    # Calm companion ("buddy feel") state: the pose to draw this frame, and where the
+    # sprite and its panel landed on the canvas last frame, in canvas pixels
+    # (x0, y0, x1, y1), so speech bubbles, hearts and name tags can be placed.
+    buddy_pose: Optional[Tuple[int, bool]] = None
+    sprite_box: Optional[Tuple[int, int, int, int]] = None
+    region_box: Optional[Tuple[int, int, int, int]] = None
 
     @classmethod
     def create_group(
@@ -278,10 +286,36 @@ class CharacterAgent:
         specs: List[CharacterSpec],
         rng: Optional[random.Random] = None,
         confined: bool = False,
+        calm: bool = False,
     ) -> List["CharacterAgent"]:
-        """Spawn evenly spread agents with varied initial actions & staggered phases."""
+        """Spawn evenly spread agents with varied initial actions & staggered phases.
+
+        With `calm=True` the agents are companions: they stay where they are put,
+        face the middle of the stage and hold their resting pose.
+        """
         rng = rng or random.Random(42)
         n = max(1, len(specs))
+        if calm:
+            calm_agents: List[CharacterAgent] = []
+            for idx, spec in enumerate(specs):
+                base_x = 0.5 if confined else (idx + 0.5) / n
+                x = max(0.10, min(0.90, base_x))
+                if confined or n == 1:
+                    facing = -1
+                else:
+                    facing = 1 if x < 0.5 else -1
+                calm_agents.append(
+                    cls(
+                        spec=spec,
+                        x=x,
+                        depth=0.5 if confined else 0.35 + ((idx % 3) * 0.25),
+                        facing=facing,
+                        phase=idx * 0.85,
+                        state_timer=float("inf"),
+                        buddy_pose=(0, False),
+                    )
+                )
+            return calm_agents
         starter_actions = ("signature", "dance", "walk", "jump", "wave", "idle")
         agents: List[CharacterAgent] = []
         for idx, spec in enumerate(specs):
