@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import List, Optional, Protocol, Set
+from typing import Dict, List, Optional, Protocol, Set
 
 import numpy as np
 
+from anime_stage.buddy import TICK_S, BuddyProfile, idle_pose, roll_profile
 from anime_stage.characters import CharacterRegistry, CharacterSpec
 from anime_stage.layouts import _draw_ground_shadow, snap_pixel_sprite_height
 from anime_stage.scenes import SCENE_ORDER, SCENES, render_scene
@@ -38,6 +39,7 @@ class PickerResult:
     selected_ids: List[str]
     mode: str
     scene_id: str
+    feel: str = "buddy"
 
 
 def _render_picker_canvas(
@@ -51,6 +53,8 @@ def _render_picker_canvas(
     mode: str,
     scene_id: str,
     t: float,
+    feel: str = "buddy",
+    profiles: Optional[Dict[str, BuddyProfile]] = None,
 ) -> tuple[np.ndarray, List[Overlay]]:
     """Build pixel-aligned split-pane canvas (live preview on right) and text overlays."""
     canvas = np.zeros((px_h, px_w, 3), dtype=np.uint8)
@@ -95,6 +99,9 @@ def _render_picker_canvas(
             panel = render_scene(preview_scene, prev_h, prev_w, t)
             preview_actions = ("idle", "dance", "signature", "jump", "wave")
             preview_action = preview_actions[int(t / 2.2) % len(preview_actions)]
+            buddy_pose = idle_pose(int(t / TICK_S)) if feel == "buddy" else None
+            if buddy_pose is not None:
+                preview_action = "idle"
             sprite_h = snap_pixel_sprite_height(
                 max(14, int(round(prev_h * 0.64))), max(14, prev_h - 4)
             )
@@ -105,6 +112,7 @@ def _render_picker_canvas(
                 special=0.0,
                 facing=1,
                 action=preview_action,
+                buddy_pose=buddy_pose,
             )
             sh, sw = sprite.shape[:2]
             meta = SCENES.get(preview_scene, SCENES["sakura"])
@@ -134,7 +142,7 @@ def _render_picker_canvas(
 
     meta_line = (
         f" Selected: {len(selected)}/{len(specs)}  "
-        f"Mode: {mode.upper()}  Scene: {SCENES[scene_id].name}"
+        f"Mode: {mode.upper()}  Feel: {feel.upper()}  Scene: {SCENES[scene_id].name}"
     )
     overlays.append((1, 0, meta_line[:split_col].ljust(split_col), (168, 224, 255), (26, 22, 50)))
 
@@ -157,10 +165,16 @@ def _render_picker_canvas(
         overlays.append((desc_row, 0, desc[: max(4, split_col - 1)], (205, 196, 232), (18, 16, 36)))
 
     if split_col < cols and active_spec is not None:
-        badge = f" LIVE PREVIEW: {active_spec.name} "
-        overlays.append((0, split_col + 1, badge[: max(1, cols - split_col - 2)], (255, 238, 184), (24, 20, 44)))
+        profile = (profiles or {}).get(active_spec.id) if feel == "buddy" else None
+        name = profile.nickname if profile is not None else active_spec.name
+        badge = f" LIVE PREVIEW: {name} "
+        room = max(1, cols - split_col - 2)
+        overlays.append((0, split_col + 1, badge[:room], (255, 238, 184), (24, 20, 44)))
+        if profile is not None and len(badge) < room:
+            stars = f"{profile.stars} "[: room - len(badge)]
+            overlays.append((0, split_col + 1 + len(badge), stars, profile.color, (24, 20, 44)))
 
-    footer = " ↑↓/jk Move · Space Toggle · a All · c Clear · m Mode · b Scene · Enter Launch · q Quit"
+    footer = " ↑↓/jk Move · Space Toggle · a All · c Clear · m Mode · f Feel · b Scene · Enter Launch · q Quit"
     if rows >= 2:
         overlays.append((rows - 1, 0, footer[:cols].ljust(cols), (222, 232, 255), (26, 22, 50)))
 
@@ -174,6 +188,7 @@ def run_picker(
     initial_selected: Optional[List[str]] = None,
     initial_mode: str = "stage",
     initial_scene: str = "sakura",
+    initial_feel: str = "buddy",
 ) -> Optional[PickerResult]:
     """Show the full-screen multi-select picker and return user choices or None if quit."""
     registry.reload()
@@ -186,6 +201,8 @@ def run_picker(
     cursor = 0
     mode = initial_mode if initial_mode in ("stage", "grid") else "stage"
     scene_id = initial_scene if initial_scene in SCENES else SCENE_ORDER[0]
+    feel = initial_feel if initial_feel in ("buddy", "lively") else "buddy"
+    profiles = {s.id: roll_profile(s.id, name=s.name, kind=s.kind) for s in specs}
 
     renderer.invalidate()
     start = time.monotonic()
@@ -198,7 +215,9 @@ def run_picker(
         px_w, px_h = renderer.preferred_canvas_size(cols, rows)
         t = time.monotonic() - start
         canvas, overlays = _render_picker_canvas(
-            cols, rows, px_w, px_h, specs, cursor, selected, mode, scene_id, t
+            cols, rows, px_w, px_h, specs, cursor, selected, mode, scene_id, t,
+            feel=feel,
+            profiles=profiles,
         )
         renderer.present(canvas, overlays=overlays, cols=cols, rows=rows)
 
@@ -223,6 +242,8 @@ def run_picker(
             selected.clear()
         elif key == "m":
             mode = "grid" if mode == "stage" else "stage"
+        elif key == "f":
+            feel = "lively" if feel == "buddy" else "buddy"
         elif key == "b":
             idx = SCENE_ORDER.index(scene_id)
             scene_id = SCENE_ORDER[(idx + 1) % len(SCENE_ORDER)]
@@ -231,4 +252,4 @@ def run_picker(
                 ordered = [s.id for s in specs if s.id in selected]
             else:
                 ordered = [specs[cursor].id]
-            return PickerResult(selected_ids=ordered, mode=mode, scene_id=scene_id)
+            return PickerResult(selected_ids=ordered, mode=mode, scene_id=scene_id, feel=feel)

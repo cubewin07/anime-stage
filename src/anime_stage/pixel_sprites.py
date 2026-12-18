@@ -2008,3 +2008,242 @@ def render_pixel_character(
 
     fn = _RENDERERS.get(char_id, _render_slime)
     return fn(t, resolved, special)
+
+
+# ==============================================================================
+# Calm companion poses (Claude Code /buddy feel)
+# ==============================================================================
+#
+# The buddy companion never runs around. It has exactly three poses: a resting
+# frame it holds most of the time, and two tiny fidgets (a tail flick, a nod),
+# plus a blink that is drawn on the resting frame. These builders reuse the
+# hand-drawn layers above so every character gets the same treatment.
+
+BUDDY_FRAME_COUNT = 3
+
+
+def _buddy_eyes(blink: bool, rest: str = "normal") -> str:
+    return "blink" if blink else rest
+
+
+def _buddy_kitsune(frame: int, blink: bool) -> np.ndarray:
+    canvas = np.zeros((SPRITE_H, SPRITE_W, 4), dtype=np.uint8)
+    head = _head_eye_override(
+        _compiled("kitsune_head"),
+        _buddy_eyes(blink),
+        _KITSUNE_PAL["S"],
+        _KITSUNE_PAL["E"],
+        _KITSUNE_PAL["e"],
+        _KITSUNE_PAL["h"],
+        eye_row=11,
+        lx=11,
+        rx=18,
+    )
+    tail = _compiled("kitsune_tail_low" if frame == 1 else "kitsune_tail_up")
+    blit_layer(canvas, tail)
+    blit_layer(canvas, _compiled("kitsune_stand"))
+    blit_layer(canvas, head, dy=1 if frame == 2 else 0)
+    return _ground_bottom(canvas, 31)
+
+
+def _buddy_neko(frame: int, blink: bool) -> np.ndarray:
+    canvas = np.zeros((SPRITE_H, SPRITE_W, 4), dtype=np.uint8)
+    head = _head_eye_override(
+        _compiled("neko_head"),
+        _buddy_eyes(blink),
+        _NEKO_PAL["S"],
+        _NEKO_PAL["E"],
+        _NEKO_PAL["e"],
+        _NEKO_PAL["h"],
+        eye_row=10,
+        lx=11,
+        rx=18,
+    )
+    tail = _compiled("neko_tail_b" if frame == 1 else "neko_tail_a")
+    blit_layer(canvas, tail)
+    blit_layer(canvas, _compiled("neko_stand"))
+    blit_layer(canvas, head, dy=1 if frame == 2 else 0)
+    return _ground_bottom(canvas, 31)
+
+
+def _buddy_ronin(frame: int, blink: bool) -> np.ndarray:
+    canvas = np.zeros((SPRITE_H, SPRITE_W, 4), dtype=np.uint8)
+    head = _head_eye_override(
+        _compiled("ronin_head"),
+        _buddy_eyes(blink, rest="fierce"),
+        _RONIN_PAL["S"],
+        _RONIN_PAL["E"],
+        _RONIN_PAL["e"],
+        _RONIN_PAL["h"],
+        eye_row=10,
+        lx=11,
+        rx=18,
+    )
+    scarf = _compiled("ronin_scarf_b" if frame == 1 else "ronin_scarf_a")
+    head_dy = 1 if frame == 2 else 0
+    blit_layer(canvas, _compiled("ronin_stand"))
+    blit_layer(canvas, head, dy=head_dy)
+    blit_layer(canvas, scarf, dy=head_dy)
+    return _ground_bottom(canvas, 31)
+
+
+def _buddy_witch(frame: int, blink: bool) -> np.ndarray:
+    canvas = np.zeros((SPRITE_H, SPRITE_W, 4), dtype=np.uint8)
+    head = _head_eye_override(
+        _compiled("witch_head"),
+        _buddy_eyes(blink),
+        _WITCH_PAL["S"],
+        _WITCH_PAL["E"],
+        _WITCH_PAL["e"],
+        _WITCH_PAL["h"],
+        eye_row=12,
+        lx=11,
+        rx=18,
+    )
+    cape = _compiled("witch_cape_b" if frame == 1 else "witch_cape_a")
+    blit_layer(canvas, cape)
+    blit_layer(canvas, _compiled("witch_stand"))
+    blit_layer(canvas, _compiled("witch_staff"), dy=-1 if frame == 2 else 0)
+    blit_layer(canvas, head)
+    return _ground_bottom(canvas, 31)
+
+
+def _buddy_mecha(frame: int, blink: bool) -> np.ndarray:
+    canvas = np.zeros((SPRITE_H, SPRITE_W, 4), dtype=np.uint8)
+    head = _compiled("mecha_head").copy()
+    if blink:
+        # Visor dims to a thin line: the robot's version of closing its eyes.
+        head[9:11, 11:14] = _MECHA_PAL["K"]
+        head[9:11, 16:19] = _MECHA_PAL["K"]
+        head[10, 11:14] = _MECHA_PAL["v"]
+        head[10, 16:19] = _MECHA_PAL["v"]
+    elif frame == 1:
+        # Visor glint sweeps across the lenses.
+        head[10, 11:13] = _MECHA_PAL["W"]
+        head[10, 13] = _MECHA_PAL["v"]
+        head[10, 16:18] = _MECHA_PAL["W"]
+        head[10, 18] = _MECHA_PAL["v"]
+    blit_layer(canvas, _compiled("mecha_stand"))
+    blit_layer(canvas, head, dy=1 if frame == 2 else 0)
+    return _ground_bottom(canvas, 31)
+
+
+def _buddy_slime(frame: int, blink: bool) -> np.ndarray:
+    # Like the buddy blob: rest, puff out wide, pull in tall.
+    key = ("slime_idle", "slime_squish", "slime_stretch")[frame]
+    canvas = _compiled(key).copy()
+    if blink and frame == 0:
+        body = _SLIME_PAL["C"]
+        lid = _SLIME_PAL["E"]
+        for x0 in (11, 19):
+            canvas[14:17, x0 : x0 + 4] = body
+            canvas[15, x0 : x0 + 4] = lid
+    return _ground_bottom(canvas, 31)
+
+
+_BUDDY_RENDERERS = {
+    "kitsune": _buddy_kitsune,
+    "neko": _buddy_neko,
+    "ronin": _buddy_ronin,
+    "witch": _buddy_witch,
+    "mecha": _buddy_mecha,
+    "slime": _buddy_slime,
+}
+
+
+def render_buddy_frame(char_id: str, frame: int = 0, blink: bool = False) -> np.ndarray:
+    """Render a native 32x32 calm companion pose: 0 = rest, 1/2 = fidgets, blink on rest."""
+    fn = _BUDDY_RENDERERS.get(char_id, _buddy_slime)
+    return fn(int(frame) % BUDDY_FRAME_COUNT, bool(blink))
+
+
+@lru_cache(maxsize=32)
+def buddy_bounds(char_id: str) -> Tuple[int, int, int, int]:
+    """Union (x0, y0, x1, y1) of visible pixels over every companion pose.
+
+    Speech bubbles and name tags anchor to this, so they stay put while the sprite
+    fidgets instead of hopping a row every time it nods.
+    """
+    x0, y0, x1, y1 = SPRITE_W, SPRITE_H, 0, 0
+    for frame in range(BUDDY_FRAME_COUNT):
+        for blink in (False, True):
+            alpha = render_buddy_frame(char_id, frame, blink)[:, :, 3] > 0
+            ys = np.flatnonzero(alpha.any(axis=1))
+            xs = np.flatnonzero(alpha.any(axis=0))
+            if ys.size and xs.size:
+                x0, y0 = min(x0, int(xs[0])), min(y0, int(ys[0]))
+                x1, y1 = max(x1, int(xs[-1]) + 1), max(y1, int(ys[-1]) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return 0, 0, SPRITE_W, SPRITE_H
+    return x0, y0, x1, y1
+
+
+# ==============================================================================
+# Hatching egg (first meeting, like `/buddy` hatch)
+# ==============================================================================
+
+EGG_STAGES = 5  # 0 rest, 1 lean left, 2 lean right, 3 cracked, 4 bursting
+
+
+@lru_cache(maxsize=64)
+def _egg_base(char_id: str) -> np.ndarray:
+    rim = RIM_COLORS.get(char_id, (255, 214, 120))
+    outline = (22, 16, 38, 255)
+    shell = (255, 246, 226, 255)
+    shade = (226, 208, 186, 255)
+    spot = (rim[0], rim[1], rim[2], 255)
+    spot_dark = (int(rim[0] * 0.7), int(rim[1] * 0.7), int(rim[2] * 0.7), 255)
+    egg = np.zeros((SPRITE_H, SPRITE_W, 4), dtype=np.uint8)
+    cx, cy, ry = 15.5, 20.5, 10.5
+    for y in range(SPRITE_H):
+        dy = (y - cy) / ry
+        if abs(dy) > 1.0:
+            continue
+        rx = 8.6 * (1.0 + 0.22 * dy if dy < 0 else 1.0) * math.sqrt(max(0.0, 1.0 - dy * dy))
+        for x in range(SPRITE_W):
+            dx = abs(x - cx)
+            if dx <= rx:
+                egg[y, x] = outline if dx > rx - 1.0 or abs(dy) > 0.95 else shell
+    # Shade the right flank and add character-coloured spots.
+    inside = (egg[:, :, 3] > 0) & (egg[:, :, 0] == shell[0])
+    ys, xs = np.nonzero(inside)
+    for y, x in zip(ys, xs):
+        if x > cx + 3 and (x + y) % 2 == 0:
+            egg[y, x] = shade
+    for sx, sy, r in ((12, 15, 1.6), (19, 21, 2.1), (13, 25, 1.4), (18, 13, 1.1)):
+        for y in range(int(sy - r) - 1, int(sy + r) + 2):
+            for x in range(int(sx - r) - 1, int(sx + r) + 2):
+                if 0 <= y < SPRITE_H and 0 <= x < SPRITE_W and inside[y, x]:
+                    d = math.hypot(x - sx, y - sy)
+                    if d <= r - 0.6:
+                        egg[y, x] = spot
+                    elif d <= r:
+                        egg[y, x] = spot_dark
+    return egg
+
+
+def render_egg_frame(char_id: str, stage: int = 0) -> np.ndarray:
+    """Render a native 32x32 RGBA hatching egg tinted with the character's colour."""
+    stage = int(stage) % EGG_STAGES
+    base = _egg_base(char_id)
+    egg = np.zeros_like(base)
+    lean = {1: -1, 2: 1, 4: 1}.get(stage, 0)
+    for y in range(SPRITE_H):
+        dx = int(round(lean * (31 - y) / 8.0))
+        blit_layer(egg, base[y : y + 1], dx=dx, dy=y)
+    if stage >= 3:
+        crack = (22, 16, 38, 255)
+        path = [(9, 18), (11, 16), (13, 18), (15, 15), (17, 18), (19, 16), (21, 18), (23, 17)]
+        shift = {4: 1}.get(stage, 0)
+        for (x0, y0), (x1, y1) in zip(path[:8], path[1:8]):
+            steps = max(abs(x1 - x0), abs(y1 - y0), 1)
+            for i in range(steps + 1):
+                x = int(round(x0 + (x1 - x0) * i / steps)) + int(round(shift * (31 - y0) / 8.0))
+                y = int(round(y0 + (y1 - y0) * i / steps))
+                if 0 <= x < SPRITE_W and egg[y, x, 3] and egg[y, x, 0] > 100:
+                    egg[y, x] = crack
+        if stage == 4:
+            glow = RIM_COLORS.get(char_id, (255, 236, 150))
+            for x, y in ((6, 9), (25, 8), (4, 16), (27, 15), (15, 4), (10, 6), (21, 5)):
+                egg[y, x] = (glow[0], glow[1], glow[2], 255)
+    return _ground_bottom(egg, 31)

@@ -6,6 +6,9 @@ Launch it in an unused terminal pane, pick one or multiple retro pixel-art anime
 
 ## Features
 
+- **Buddy Feel (default) — like the Claude Code `/buddy` companion:** Characters stay where they are and act like your little terminal pet. They hold a resting pose on a slow **500 ms tick**, fidget now and then (a tail flick, a nod), and **blink** once every 7.5 s. Now and then one says something in character in a **rounded speech bubble** (wrapped at 30 columns) that stays up ~10 s and **dims for its last ~3 s**. **Pet** one and violet **hearts float up and out** for ~2.5 s. Each companion has an italic **name tag** (inverted when focused) and a rarity (★ to ★★★★★, rolled from your username, so your set is yours) with five stats (DEBUGGING, PATIENCE, CHAOS, WISDOM, SNARK) on its **stats card**. They also notice the time (late nights, mornings, long sessions) and comment when you change backdrop.
+- **Hatching, Memory & Shiny Buddies:** The first time you meet a character it **hatches from a wobbling egg** tinted in its colours, then shows you its card. Buddies **remember you** between runs (when you met, how many times you've petted them, and a "you're back!" after a day away), stored in `~/.config/anime-stage/buddies.json`. As with `/buddy`, each has a **1% chance to be shiny**: it twinkles and gets a ✦ SHINY badge.
+- **Reacts to Your Claude Code Session:** Run anime-stage in a pane next to Claude Code and the buddies follow along. They wince at tool errors, cheer commits and PRs, hold their breath during test runs and nod when a turn finishes. **Say a buddy's name in your prompt** ("thanks Mochi") and it answers. This only reads the newest transcript under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR`) locally; nothing is sent anywhere and no transcript text appears on screen. Turn it off with `--no-watch`. Switch to the action-packed **Lively Feel** any time with `f` or `--feel lively`.
 - **16-Bit Retro Pixel-Art Engine:** Hand-crafted `32×32` SNES/GBA-style animated anime sprites, Bayer-dithered pixel backdrops, crisp pixel VFX, and exact integer nearest-neighbor scaling (zero mixels, zero blurry smoothing).
 - **Retro Kitty Pixel Grid + TrueColor Half-Block Fallback:** Automatically uses **Kitty Graphics Protocol** in **Herdr**, **Ghostty**, **Kitty**, and **WezTerm** (`--renderer auto`), rendering on a unified `192px` virtual pixel grid upscaled `3× NEAREST` (with optional CRT scanlines via `c` / `--scanlines`), or fall back to crisp 24-bit Unicode half-blocks (`▀`) everywhere else (`g` to toggle live).
 - **Interactive Multi-Select Picker:** Browse all built-in and custom characters, toggle as many as you want with `Space`, and watch a **live animated preview** cycling through poses before launching.
@@ -42,6 +45,15 @@ anime-stage
 Or launch directly from the command line:
 
 ```bash
+# A single calm companion (the default buddy feel)
+anime-stage --chars kitsune
+
+# Don't react to Claude Code, and skip the hatching egg
+anime-stage --chars slime --no-watch --no-hatch
+
+# The original action-packed mode: dashes, jumps, dances & VFX
+anime-stage --chars kitsune,ronin,neko --feel lively
+
 # Pick specific characters in Stage mode with optional CRT scanlines
 anime-stage --chars kitsune,ronin,neko --mode stage --scene sakura --scanlines
 
@@ -80,19 +92,35 @@ Custom characters are stored in `~/.config/anime-stage/custom/` (overridable via
 | `Space` | Toggle character selection |
 | `a` / `c` | Select all / Clear selection |
 | `m` | Toggle Stage / Grid layout mode |
+| `f` | Toggle Buddy / Lively feel |
 | `b` | Cycle backdrop scene |
 | `Enter` | Launch full-screen stage |
 | `q` / `Esc` | Quit |
 
-### Full-Screen Playback
+### Full-Screen Playback — Buddy Feel (default)
+| Key | Action |
+| --- | --- |
+| `Space` / `h` | Pet the focused companion (hearts!) |
+| `t` | Ask the focused companion to say something |
+| `Tab` / `→` / `←` | Move focus between companions |
+| `i` | Toggle the focused companion's stats card |
+| `m` | Mute / unmute speech bubbles |
+| `f` | Switch to Lively feel |
+
+### Full-Screen Playback — Lively Feel
+| Key | Action |
+| --- | --- |
+| `Space` | Trigger ultimate special burst |
+| `d` | Group dance party |
+| `n` | Trigger next dynamic action for everyone |
+| `f` | Switch to Buddy feel |
+
+### Full-Screen Playback — Both Feels
 | Key | Action |
 | --- | --- |
 | `p` | Re-open character picker |
 | `l` | Toggle Stage vs. Grid layout |
 | `b` | Cycle animated backdrop |
-| `Space` | Trigger ultimate special burst |
-| `d` | Group dance party |
-| `n` | Trigger next dynamic action for everyone |
 | `g` | Toggle Retro Kitty Pixel vs. Half-Block renderer |
 | `c` | Toggle retro CRT scanlines (Kitty mode) |
 | `r` | Randomize active characters |

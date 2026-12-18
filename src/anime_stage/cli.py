@@ -9,6 +9,7 @@ import time
 from typing import List, Optional
 
 from anime_stage.app import run_stage
+from anime_stage.buddy import SpeechDirector, compose_companion_ui, make_minds
 from anime_stage.characters import CharacterAgent, CharacterRegistry, update_agent_interactions
 from anime_stage.layouts import render_grid_frame, render_stage_frame
 from anime_stage.particles import ParticleSystem
@@ -67,10 +68,33 @@ def run_smoke_test(registry: CharacterRegistry) -> int:
         timings.append((f"kitty-{mode}", avg_ms))
         print(f"[smoke] kitty {kx_w}x{kx_h} {mode:5s}: {avg_ms:5.2f} ms/frame")
 
+    # Benchmark the calm companion feel: poses, speech bubble, hearts and name tags.
+    calm = CharacterAgent.create_group(specs[:3], rng=rng, calm=True)
+    minds = make_minds(specs[:3])
+    director = SpeechDirector(random.Random(3))
+    director.react(minds, 0, "poke", 0)
+    minds[1].pet(0)
+    b_cols, b_rows = 110, 32
+    bx_w, bx_h = hb_renderer.preferred_canvas_size(b_cols, b_rows)
+    hb_renderer.invalidate()
+    t0 = time.perf_counter()
+    for i in range(10):
+        for agent, mind in zip(calm, minds):
+            agent.buddy_pose = mind.pose(i)
+        frame = render_stage_frame(calm, "sakura", bx_w, bx_h, i * 0.05)
+        overlays = compose_companion_ui(frame, calm, minds, i, b_cols, b_rows, focus=0)
+        ansi = hb_renderer.render_to_ansi(frame, overlays=overlays)
+        assert "\x1b[0;3;" in ansi
+    avg_ms = (time.perf_counter() - t0) * 1000.0 / 10.0
+    timings.append(("buddy", avg_ms))
+    print(f"[smoke] buddy feel {b_cols}x{b_rows}: {avg_ms:5.2f} ms/frame")
+
     avg_80x24 = max(ms for lbl, ms in timings if lbl.startswith("80x24"))
     avg_kitty = max(ms for lbl, ms in timings if lbl.startswith("kitty-"))
     assert avg_80x24 < 20.0, f"80x24 frame time exceeded 20ms: {avg_80x24:.2f}ms"
     assert avg_kitty < 25.0, f"HD Kitty frame time exceeded 25ms: {avg_kitty:.2f}ms"
+    avg_buddy = max(ms for lbl, ms in timings if lbl == "buddy")
+    assert avg_buddy < 20.0, f"Buddy feel frame time exceeded 20ms: {avg_buddy:.2f}ms"
     print("Smoke test OK.")
     return 0
 
@@ -106,6 +130,23 @@ def build_parser() -> argparse.ArgumentParser:
         choices=SCENE_ORDER,
         default="sakura",
         help="Initial animated backdrop scene (default: sakura)",
+    )
+    parser.add_argument(
+        "--feel",
+        choices=["buddy", "lively"],
+        default="buddy",
+        help="'buddy' (default): calm companions like Claude Code's /buddy that blink, fidget, "
+        "chat and love pets. 'lively': dashes, jumps, dances and VFX",
+    )
+    parser.add_argument(
+        "--no-watch",
+        action="store_true",
+        help="Don't let buddies react to your local Claude Code session",
+    )
+    parser.add_argument(
+        "--no-hatch",
+        action="store_true",
+        help="Skip the hatching egg when meeting a buddy for the first time",
     )
     parser.add_argument(
         "--renderer",
@@ -185,6 +226,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         open_picker_first=open_picker,
         renderer_mode=args.renderer,
         scanlines=args.scanlines,
+        feel=args.feel,
+        watch_claude=not args.no_watch,
+        hatch=not args.no_hatch,
     )
 
 

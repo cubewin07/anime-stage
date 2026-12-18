@@ -8,7 +8,14 @@ from typing import Optional, Tuple
 import numpy as np
 from PIL import Image
 
-from anime_stage.pixel_sprites import ACTIONS, SPRITE_H, SPRITE_W, render_pixel_character
+from anime_stage.pixel_sprites import (
+    ACTIONS,
+    SPRITE_H,
+    SPRITE_W,
+    render_buddy_frame,
+    render_egg_frame,
+    render_pixel_character,
+)
 
 RGBA = Tuple[int, int, int, int]
 RGB = Tuple[int, int, int]
@@ -28,16 +35,27 @@ def render_builtin_sprite(
     action_progress: float = 0.0,
     squash_x: float = 1.0,
     squash_y: float = 1.0,
+    buddy_pose: Optional[Tuple[int, bool]] = None,
+    egg_stage: Optional[int] = None,
 ) -> np.ndarray:
-    """Render a crisp NEAREST-scaled RGBA retro pixel-art anime sprite."""
+    """Render a crisp NEAREST-scaled RGBA retro pixel-art anime sprite.
+
+    `buddy_pose` = (frame, blink) selects one of the calm companion poses instead
+    of the time-driven action animation.
+    """
     _ = action_progress
-    native = render_pixel_character(
-        char_id=char_id,
-        t=t,
-        walking=walking,
-        special=special,
-        action=action,
-    )
+    if egg_stage is not None:
+        native = render_egg_frame(char_id, egg_stage)
+    elif buddy_pose is not None:
+        native = render_buddy_frame(char_id, frame=buddy_pose[0], blink=buddy_pose[1])
+    else:
+        native = render_pixel_character(
+            char_id=char_id,
+            t=t,
+            walking=walking,
+            special=special,
+            action=action,
+        )
     if facing < 0:
         native = native[:, ::-1]
 
