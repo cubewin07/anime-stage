@@ -66,7 +66,7 @@ def test_kitty_renderer_zlib_chunks_overlays_and_roundtrip(monkeypatch: pytest.M
     assert ansi.endswith("\x1b[?2026l")
     scale = KittyGraphicsRenderer.DEFAULT_SCALE
     w, h = px_w * scale, px_h * scale
-    assert f"\x1b_Ga=T,f=24,s={w},v={h},o=z,i=1,p=1,q=2,C=1,z=-1,c=100,r=35" in ansi
+    assert f"\x1b_Ga=T,f=24,s={w},v={h},o=z,i=1,p=1,q=2,C=1,z=-1073741825,c=100,r=35" in ansi
     assert "Anime Stage" in ansi
 
     # Every chunk is at most 4096 base64 chars; all but the last carry m=1.
@@ -102,7 +102,7 @@ def test_kitty_renderer_png_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     assert max(px_w, px_h) == 192
     frame = render_scene("sakura", px_h, px_w, 0.2)
     ansi = renderer.render_to_ansi(frame, cols=100, rows=35)
-    assert "\x1b_Ga=T,f=100,i=1,p=1,q=2,C=1,z=-1,c=100,r=35" in ansi
+    assert "\x1b_Ga=T,f=100,i=1,p=1,q=2,C=1,z=-1073741825,c=100,r=35" in ansi
     header, raw = _kitty_payload(ansi)
     assert "o=z" not in header
     assert raw.startswith(b"\x89PNG\r\n\x1a\n")

@@ -388,6 +388,9 @@ class KittyGraphicsRenderer:
     DEFAULT_SCALE = 2
     CHUNK_SIZE = 4096
     SCANLINE_LEVEL = 216
+    # Kitty draws images over the background colour of cells unless z < -(2**30). Speech
+    # bubbles need theirs: dark text straight on a night scene cannot be read.
+    Z_INDEX = -(2**30) - 1
 
     def __init__(
         self,
@@ -540,7 +543,7 @@ class KittyGraphicsRenderer:
 
         if not unchanged:
             header, b64 = self._encode(self.upscale(frame, scale))
-            # Transmit image id=1 placement p=1 at z=-1 covering all (cols, rows) cells.
+            # Transmit image id=1 placement p=1 below all (cols, rows) cells.
             out.append("\x1b[1;1H")
             chunk_size = self.CHUNK_SIZE
             total_len = len(b64)
@@ -552,7 +555,7 @@ class KittyGraphicsRenderer:
                 more = 1 if offset < total_len else 0
                 if first:
                     out.append(
-                        f"\x1b_Ga=T,{header},i=1,p=1,q=2,C=1,z=-1,c={cols},r={rows},m={more};{chunk}\x1b\\"
+                        f"\x1b_Ga=T,{header},i=1,p=1,q=2,C=1,z={self.Z_INDEX},c={cols},r={rows},m={more};{chunk}\x1b\\"
                     )
                     first = False
                 else:
