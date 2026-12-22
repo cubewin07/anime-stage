@@ -223,6 +223,7 @@ class Companion:
         self._agents: Dict[str, Any] = {}
         self._waiting_repos: Dict[str, str] = {}
         self._call_in = 0.0
+        self._call_for = ""  # the session to name next, if it still waits
         self._away = False
         self._focus = False
         self._active_since: Optional[float] = None
@@ -265,8 +266,12 @@ class Companion:
         if event.kind != "event":
             return None
         if event.topic == "state/dev/agents":
+            before = self._waiting()
             self._agents = {} if event.cleared else event.data
             waiting = self._waiting()
+            for session in waiting:
+                if session not in before:
+                    self._call_for, self._call_in = session, 0.0
             self._waiting_repos = {s: r for s, r in self._waiting_repos.items() if s in waiting}
         elif event.topic == "state/user/focus":
             self._focus = not event.cleared and event.data.get("active") is True
@@ -278,7 +283,6 @@ class Companion:
                 # Only the event has the name. Whether the agent waits is up to the state, which
                 # follows right after: Pulse ignores events that arrive too late, and so must we.
                 self._waiting_repos[session] = _repo_name(event)
-                self._call_in = 0.0
         elif event.topic in _REACTIONS and not event.replay and not event.data.get("refresh"):
             switch, reaction = _REACTIONS[event.topic]
             return reaction if self.config.react[switch] else None
@@ -371,8 +375,9 @@ class Companion:
 
         if messenger is not None and self._call_in <= 0.0 and self._busy <= 0.0:
             self._call_in = CALL_INTERVAL
-            repos = [self._waiting_repos.get(s, "") for s in waiting]
-            self._say(messenger, "agent_waiting", next((r for r in repos if r), "") or "Your agent", 6.0)
+            session = self._call_for if self._call_for in waiting else waiting[0]
+            self._call_for = waiting[(waiting.index(session) + 1) % len(waiting)]  # take turns
+            self._say(messenger, "agent_waiting", self._waiting_repos.get(session) or "Your agent", 6.0)
 
     def _move_depth(self, agent: CharacterAgent, to_front: bool, dt: float) -> None:
         """Walk to the front of the stage, and later back."""

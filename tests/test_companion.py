@@ -192,6 +192,22 @@ def test_a_waiting_event_that_arrives_too_late_is_ignored() -> None:
         assert not stage.bubbles
 
 
+def test_every_waiting_agent_is_named() -> None:
+    stage = Stage()
+    stage.event("dev/agent/waiting", session="a", repo="me/app")
+    stage.agent_state(a="waiting")
+    assert stage.bubbles == ["app needs you!"]
+    stage.run(3)
+    stage.event("dev/agent/waiting", session="b", repo="me/api")
+    stage.agent_state(a="waiting", b="waiting")
+    assert stage.bubbles == ["api needs you!"]  # the new one at once
+    heard = []
+    for _ in range(60):
+        stage.run(1)
+        heard += [b for b in stage.bubbles if heard[-1:] != [b]]
+    assert heard == ["api needs you!", "app needs you!", "api needs you!"]
+
+
 def test_waiting_is_known_after_a_restart_and_forgotten_on_reset() -> None:
     stage = Stage()
     stage.event("state/dev/agents", replay=True, sessions={"s": "waiting"})
