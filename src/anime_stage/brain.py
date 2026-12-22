@@ -50,6 +50,8 @@ MOOD_PARTICLE_INTERVAL: Dict[str, float] = {
     "focused": 0.9,
 }
 
+MOOD_FADE = 0.02  # per second, see Brain.nudge
+
 GENERIC_LINES: Dict[str, Tuple[str, ...]] = {
     "greet": ("Hi hi!", "Yo!", "Hey there~"),
     "cheer": ("Yay!", "Let's go!", "Woo!"),
@@ -85,6 +87,9 @@ _ACTION_EFFECTS: Dict[str, Tuple[float, float, float, float]] = {
     "dance":    (0.04,   -0.04,  -0.12,  -0.05),
     "wave":     (0.00,   -0.15,  -0.02,  0.00),
     "sleep":    (-0.22,  0.02,   0.02,   0.01),
+    "slump":    (0.00,   0.02,   0.03,   0.00),
+    "stretch":  (-0.10,  0.00,   -0.02,  0.00),
+    "high_five": (0.00,  -0.20,  -0.08,  0.00),
     "quirk":    (-0.03,  0.02,   -0.07,  0.00),
     "signature": (0.06,  0.00,   -0.05,  -0.25),
     "special":  (0.06,   0.00,   -0.05,  -0.20),
@@ -190,6 +195,9 @@ class Brain:
     mood: str = "happy"
     chatter_cooldown: float = 3.0
     target_x: Optional[float] = None
+    heading: Optional[int] = None  # direction of the chosen action, None if it does not matter
+    # Mood -> extra score from something that happened. Fades by MOOD_FADE per second.
+    nudges: Dict[str, float] = field(default_factory=dict)
 
     @classmethod
     def for_character(cls, char_id: str, rng: Optional[random.Random] = None) -> "Brain":
@@ -221,6 +229,12 @@ class Brain:
         n.show += eff[3] * dt * (0.4 + 0.6 * (1.0 - tr.shyness) if eff[3] > 0 else 1.0)
         n.clamp()
         self.chatter_cooldown = max(0.0, self.chatter_cooldown - dt)
+        self.nudges = {m: v - MOOD_FADE * dt for m, v in self.nudges.items() if v > MOOD_FADE * dt}
+        self.update_mood()
+
+    def nudge(self, mood: str, strength: float = 1.0) -> None:
+        """Push towards a mood. At strength 1 it lasts for roughly half a minute."""
+        self.nudges[mood] = max(strength, self.nudges.get(mood, 0.0))
         self.update_mood()
 
     def update_mood(self) -> None:
@@ -233,6 +247,8 @@ class Brain:
             "focused": tr.focus * 0.7 - n.fun * 0.3,
             "happy": 0.45 + tr.playfulness * 0.1 - n.rest * 0.3,
         }
+        for mood, extra in self.nudges.items():
+            scores[mood] += extra
         self.mood = max(scores, key=lambda k: scores[k])
 
     @property
@@ -297,22 +313,22 @@ class Brain:
                 choice = k
                 break
 
-        self.target_x = None
+        self.target_x = self.heading = None
         if choice in ("approach", "avoid"):
             friend, foe = self._closest_by_affinity(agent, others)
             other = friend if choice == "approach" else foe
             if other is not None:
                 if choice == "approach":
                     self.target_x = other.x
-                    agent.facing = 1 if other.x >= agent.x else -1
+                    self.heading = 1 if other.x >= agent.x else -1
                 else:
-                    agent.facing = -1 if other.x >= agent.x else 1
+                    self.heading = -1 if other.x >= agent.x else 1
             choice = "walk"
         elif choice == "chase":
             quarry = self._chase_target(agent, others)
             if quarry is not None:
                 self.target_x = quarry.x
-                agent.facing = 1 if quarry.x >= agent.x else -1
+                self.heading = 1 if quarry.x >= agent.x else -1
             choice = "dash"
         lo, hi = _DURATIONS.get(choice, (1.5, 2.5))
         return choice, rng.uniform(lo, hi)

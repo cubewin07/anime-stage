@@ -140,3 +140,19 @@ def test_halfblock_chatter_icon_draws_bubble() -> None:
     plain = render_stage_frame([agent], "sakura", 80, 48, 0.2, chatter_icons=False)
     with_icon = render_stage_frame([agent], "sakura", 80, 48, 0.2, chatter_icons=True)
     assert not np.array_equal(plain, with_icon)
+
+
+def test_chosen_direction_is_kept(monkeypatch) -> None:
+    """Approach and chase go towards the other character, avoid goes away, also near the edges."""
+    for choice, cid, other_id, towards in (
+        ("approach", "kitsune", "slime", True), ("avoid", "yurei", "oni", False), ("chase", "kitsune", "slime", True),
+    ):
+        monkeypatch.setattr(Brain, "score_behaviours", lambda self, agent, others, c=choice: {c: 1.0})
+        for x, other_x in ((0.4, 0.7), (0.6, 0.3), (0.24, 0.1), (0.76, 0.9)):
+            for seed in range(20):
+                agent = CharacterAgent(spec=_spec(cid), x=x, depth=0.5, facing=1 if seed % 2 else -1)
+                agent.others = [agent, CharacterAgent(spec=_spec(other_id), x=other_x, depth=0.5)]
+                agent.state_timer = 0.0
+                agent.step(0.02, random.Random(seed))
+                assert (agent.vx > 0) == ((other_x > x) == towards), (choice, x, other_x, seed)
+                assert agent.facing == (1 if agent.vx > 0 else -1)

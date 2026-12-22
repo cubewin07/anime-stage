@@ -12,10 +12,9 @@ RGB = Tuple[int, int, int]
 
 RAMP_STEPS = 5  # shade 0 = deepest shadow, 2 = base, 4 = brightest highlight
 
-# Reserved material ids inside indexed canvases.
+# Material id 0 is "no pixel"; real materials start at 1.
 EMPTY = 0
-LINE = 1
-FIRST_MATERIAL = 2
+FIRST_MATERIAL = 1
 
 INK_RGB: RGB = (24, 16, 38)
 
@@ -99,8 +98,15 @@ STANDARD_MATERIALS: Tuple[Material, ...] = (
     Material.from_ramp(
         "white", [(170, 176, 214), (206, 210, 236), (236, 238, 250), (250, 250, 255), (255, 255, 255)]
     ),
-    Material.from_base("skin", (255, 214, 186), hue_shift=0.03, value_span=0.22, sat_boost=0.10),
-    Material.from_base("blush", (255, 140, 160)),
+    # Anime skin: shadows stay warm and rosy instead of drifting grey.
+    Material.from_ramp(
+        "skin", [(196, 120, 128), (240, 178, 160), (255, 224, 200), (255, 238, 222), (255, 250, 244)]
+    ),
+    Material.from_ramp(
+        "blush", [(226, 110, 128), (244, 132, 148), (255, 150, 160), (255, 178, 176), (255, 204, 196)]
+    ),
+    Material.from_base("tear", (150, 210, 255)),
+    Material.from_base("anger", (230, 50, 60)),
     Material.from_base("mouth", (196, 70, 98)),
     Material.from_ramp(
         "glow", [(255, 210, 120), (255, 232, 160), (255, 246, 200), (255, 252, 232), (255, 255, 255)], emissive=True
@@ -148,7 +154,6 @@ class MaterialTable:
     def lut(self) -> np.ndarray:
         """(256, RAMP_STEPS, 3) uint8 lookup table indexed by [material_id, shade]."""
         lut = np.zeros((256, RAMP_STEPS, 3), dtype=np.uint8)
-        lut[LINE] = INK_RGB
         for i, m in enumerate(self.materials):
             lut[i + FIRST_MATERIAL] = m.ramp
         return lut

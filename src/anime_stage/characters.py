@@ -152,8 +152,10 @@ class CharacterSpec:
         expression: Optional[str] = None,
         sway: int = 0,
         light: Optional[Light] = None,
+        air: Optional[float] = None,
+        landed: bool = False,
     ) -> np.ndarray:
-        """Render character as an RGBA sprite scaled to target_h."""
+        """Render character as an RGBA sprite `target_h` pixels tall."""
         if self.kind == "builtin":
             return render_builtin_sprite(
                 self.id,
@@ -169,6 +171,8 @@ class CharacterSpec:
                 expression=expression,
                 sway=sway,
                 light=light or NEUTRAL_LIGHT,
+                air=air,
+                landed=landed,
             )
         frame = self.sample_custom_frame(t)
         return scale_rgba_to_height(
@@ -276,6 +280,9 @@ class CharacterAgent:
     face_timer: float = 0.0
     others: List["CharacterAgent"] = field(default_factory=list, repr=False, compare=False)
     bubble_px: Optional[Tuple[int, int]] = None
+    standing_action: Optional[str] = None  # repeated instead of choosing an action (companion mode)
+    muted: bool = False  # no idle chatter
+    home_depth: Optional[float] = None  # where to return after standing at the front
 
     def __post_init__(self) -> None:
         if self.brain is None:
@@ -294,6 +301,18 @@ class CharacterAgent:
     def sway(self) -> int:
         """Hair/tail/scarf trail opposite to horizontal motion (px, -2..2)."""
         return max(-2, min(2, int(round(-self.vx * 24.0))))
+
+    @property
+    def air(self) -> Optional[float]:
+        """Vertical velocity in -1..1 while off the ground (drives jump poses), else None."""
+        if self.y_offset <= 0.004:
+            return None
+        return max(-1.0, min(1.0, self.vy / 0.55))
+
+    @property
+    def landed(self) -> bool:
+        """True once a jump has touched down again but the action is still playing out."""
+        return self.action == "jump" and self.y_offset <= 0.004 and self.action_time > 0.25
 
     def say(self, text: str, duration: float = 2.2) -> None:
         self.chatter = text
@@ -341,8 +360,12 @@ class CharacterAgent:
         duration: float = 2.0,
         rng: Optional[random.Random] = None,
         particles: Optional[ParticleSystem] = None,
+        heading: Optional[int] = None,
     ) -> None:
-        """Transition into an action with appropriate velocity, squash, and initial VFX."""
+        """Transition into an action with appropriate velocity, squash, and initial VFX.
+
+        `heading` (1 or -1) is where to walk or dash; by default the character decides.
+        """
         rng = rng or random.Random()
         self.action = action
         self.action_time = 0.0
@@ -351,8 +374,12 @@ class CharacterAgent:
         self.emit_accum = 0.0
         self.walking = action == "walk"
 
+        if heading is not None:
+            self.facing = heading
         if action == "walk":
-            if self.x < 0.18:
+            if heading is not None:
+                pass
+            elif self.x < 0.18:
                 self.facing = 1
             elif self.x > 0.82:
                 self.facing = -1
@@ -369,7 +396,9 @@ class CharacterAgent:
                     particles.emit_dust(self.x, self.ground_y_norm, count=5)
             self.vx = self.facing * rng.uniform(0.025, 0.06)
         elif action == "dash":
-            if self.x < 0.25:
+            if heading is not None:
+                pass
+            elif self.x < 0.25:
                 self.facing = 1
             elif self.x > 0.75:
                 self.facing = -1
@@ -413,6 +442,8 @@ class CharacterAgent:
 
     def _pick_next_action(self, rng: random.Random) -> Tuple[str, float]:
         assert self.brain is not None
+        if self.standing_action is not None:
+            return self.standing_action, 3.0
         return self.brain.choose(self, self.others, rng)
 
     def step(
@@ -438,7 +469,7 @@ class CharacterAgent:
             self.chatter = None
         if self.brain is not None:
             self.brain.tick(dt, self.action)
-            if self.chatter is None and self.action not in ("sleep",):
+            if self.chatter is None and self.action not in ("sleep",) and not self.muted:
                 line = self.brain.maybe_chatter(rng)
                 if line:
                     self.say(line)
@@ -464,7 +495,8 @@ class CharacterAgent:
         self.state_timer -= dt
         if self.state_timer <= 0.0 and self.y_offset <= 0.02:
             next_act, next_dur = self._pick_next_action(rng)
-            self.set_action(next_act, duration=next_dur, rng=rng, particles=particles)
+            heading = self.brain.heading if self.brain is not None and self.standing_action is None else None
+            self.set_action(next_act, duration=next_dur, rng=rng, particles=particles, heading=heading)
 
         # Horizontal movement & boundary bounce.
         if abs(self.vx) > 1e-4:

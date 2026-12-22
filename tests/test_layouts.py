@@ -1,4 +1,4 @@
-"""Tests for built-in anime sprites, character registry, StageLayout, and GridLayout."""
+"""Tests for built-in anime sprites, character registry, StageLayout, GridLayout, and the picker."""
 
 from __future__ import annotations
 
@@ -66,25 +66,39 @@ def test_grid_layout_fills_entire_canvas_for_all_counts() -> None:
             assert not np.array_equal(f0, f1)
 
 
-def test_stage_layout_all_12_chars_and_max_two_sprite_sizes(monkeypatch) -> None:
+def test_stage_layout_all_12_chars_render_at_native_size(monkeypatch) -> None:
     reg = CharacterRegistry()
     specs = reg.all()
     assert len(specs) == 12
     agents = CharacterAgent.create_group(specs, rng=random.Random(7))
 
-    seen_heights: set[int] = set()
+    requested: list[tuple[int, int]] = []
     orig_render = specs[0].__class__.render_sprite
 
     def spy_render(self, target_h, *args, **kwargs):
-        seen_heights.add(target_h)
-        return orig_render(self, target_h, *args, **kwargs)
+        sprite = orig_render(self, target_h, *args, **kwargs)
+        requested.append((target_h, sprite.shape[0]))
+        return sprite
 
     monkeypatch.setattr(specs[0].__class__, "render_sprite", spy_render)
     for w, h in [(320, 180), (80, 48)]:
-        seen_heights.clear()
+        requested.clear()
         frame = render_stage_frame(agents, "festival", w, h, 0.4)
         assert frame.shape == (h, w, 3)
-        assert len(seen_heights) <= 2, f"Expected <=2 sprite sizes, got {seen_heights} at {w}x{h}"
+        assert len(requested) >= 12
+        # Every sprite is rasterised at exactly the height the layout asked for: one canvas
+        # pixel per sprite pixel, so characters at different depths never mix pixel sizes.
+        assert all(got == want and want % 2 == 0 for want, got in requested), requested
+        # Depth only nudges the size; the cast still reads as one troupe.
+        heights = [want for want, _ in requested]
+        assert max(heights) <= 1.45 * min(heights), heights
+
+
+def test_snap_pixel_sprite_height_clamps_to_even_sizes() -> None:
+    snap = layouts_mod.snap_pixel_sprite_height
+    assert snap(47, 200) == 46
+    assert snap(300, 90) == 90
+    assert snap(3, 90) == 12
 
 
 def test_picker_12_entries_scrolling_and_trait_blurb() -> None:
