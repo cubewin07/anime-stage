@@ -14,6 +14,7 @@ Launch it in an unused terminal pane, pick one or multiple retro pixel-art anime
 - **Retro Kitty Pixel Grid + TrueColor Half-Block Fallback:** Automatically uses **Kitty Graphics Protocol** in **Herdr**, **Ghostty**, **Kitty**, and **WezTerm** (`--renderer auto`), rendering on a `320px` virtual pixel canvas with dynamic integer upscaling from the terminal's pixel size and zlib raw RGB transport (plus optional CRT scanlines via `c` / `--scanlines`), or falls back to 24-bit Unicode half-blocks (`▀`), where characters are redrawn natively for the coarser grid with simplified faces instead of being shrunk (`g` to toggle live).
 - **Interactive Multi-Select Picker:** Browse all 12 built-in and custom characters with scrolling, view personality traits and quirks, toggle as many as you want with `Space`, and watch a **live animated preview** cycling through quirks, signatures, and emotes before launching.
 - **Personality AI, Relationships & Chatter:** Each character has traits (`energy`, `sociability`, `playfulness`, `focus`, `shyness`), drifting needs, moods, pair-specific interactions (spars, tea time, concerts, chases, and more), and speech-bubble chatter (`t` to toggle), alongside jump/dash physics, afterimages, and world-space VFX across 10 actions.
+- **Work Companion:** With [Pulse](https://github.com/cubewin07/pulse) running, the characters react to your tests, builds, git activity and coding agents, sleep while you are away, and remind you to take a break (`w` to toggle). See [Work companion](#work-companion).
 - **Two Full-Screen Layout Modes:**
   - **Stage Mode:** All selected characters share one animated pixel backdrop with subtle pixel contact shadows, afterimages, speech bubbles, and world VFX; rain, petals, and foreground framing draw in front of the characters.
   - **Grid Mode:** Automatically tiles 100% of the terminal into an edge-to-edge split mosaic so every selected character owns an animated full-bleed panel.
@@ -89,6 +90,39 @@ anime-import --remove frieren
 
 Custom characters are stored in `~/.config/anime-stage/custom/` (overridable via `ANIME_STAGE_CONFIG_DIR`).
 
+## Work companion
+
+The characters react to what happens on your Mac, as reported by [Pulse](https://github.com/cubewin07/pulse), a local event bus. Install Pulse and its hooks for zsh, git and Claude Code; anime-stage needs no setup and connects by itself. Without Pulse, the stage runs as usual.
+
+| What happens | Reaction |
+| --- | --- |
+| Tests, a build or CI pass | Everyone jumps with sparkles and gets excited |
+| Tests, a build or CI fail | Everyone slumps and stays grumpy for a while |
+| A command of 2 s or more ends | One character waves, or slumps if it failed |
+| `git commit`, `git push` | The two closest characters high-five |
+| A coding agent finishes | One character waves and names the repository (text needs the Kitty renderer; half-block mode shows an icon) |
+| **A coding agent waits for you** | One character walks to the front and waves until you answer |
+| You are away from the Mac | Everyone sleeps |
+| 90 minutes without a 5-minute break | Everyone stretches: "Break time?" |
+| `pulse focus start 50m` | No reactions or bubbles until the session ends |
+| Late at night | Everyone gets sleepy |
+
+Turn it off with `--no-companion`, or with `w` while it runs. `?` shows whether Pulse is connected. All settings in `~/.config/anime-stage/companion.toml` are optional:
+
+```toml
+enabled = true
+commands = false            # also: tests, builds, ci, git, agents, sleep_when_away
+break_minutes = 90          # 0 for no reminder
+late_night = "23:00-06:00"  # "" for never
+
+[lines]                     # speech bubbles; an empty list for none
+pass = ["Ship it!"]
+agent_waiting = ["{repo} needs you!"]
+# also: fail, fail_again, command, command_failed, commit, push, agent_done, break
+```
+
+anime-stage only listens. Pulse reports the name of a tool or repository, never command lines or prompts. `src/anime_stage/pulse_client.py` is an unchanged copy of the Pulse client for Python.
+
 ## Controls
 
 ### Picker Screen
@@ -115,6 +149,7 @@ Custom characters are stored in `~/.config/anime-stage/custom/` (overridable via
 | `c` | Toggle retro CRT scanlines (Kitty mode) |
 | `r` | Randomize active characters |
 | `t` | Toggle character speech-bubble chatter |
+| `w` | Toggle the work companion |
 | `+` / `-` | Adjust animation speed |
 | `?` | Toggle corner keybind overlay |
 | `q` / `Esc` / `Ctrl-C` | Exit and restore terminal |
