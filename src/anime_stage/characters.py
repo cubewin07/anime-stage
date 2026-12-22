@@ -280,6 +280,9 @@ class CharacterAgent:
     face_timer: float = 0.0
     others: List["CharacterAgent"] = field(default_factory=list, repr=False, compare=False)
     bubble_px: Optional[Tuple[int, int]] = None
+    standing_action: Optional[str] = None  # repeated instead of choosing an action (companion mode)
+    muted: bool = False  # no idle chatter
+    home_depth: Optional[float] = None  # where to return after standing at the front
 
     def __post_init__(self) -> None:
         if self.brain is None:
@@ -429,6 +432,8 @@ class CharacterAgent:
 
     def _pick_next_action(self, rng: random.Random) -> Tuple[str, float]:
         assert self.brain is not None
+        if self.standing_action is not None:
+            return self.standing_action, 3.0
         return self.brain.choose(self, self.others, rng)
 
     def step(
@@ -454,7 +459,7 @@ class CharacterAgent:
             self.chatter = None
         if self.brain is not None:
             self.brain.tick(dt, self.action)
-            if self.chatter is None and self.action not in ("sleep",):
+            if self.chatter is None and self.action not in ("sleep",) and not self.muted:
                 line = self.brain.maybe_chatter(rng)
                 if line:
                     self.say(line)

@@ -210,6 +210,38 @@ def sleep(p: float) -> Pose:
     )
 
 
+@motion(period=2.8, steps=12, expression="sad")
+def slump(p: float) -> Pose:
+    """Shoulders and head hanging after bad news, with a slow sigh."""
+    b = wave(p)
+    return REST.but(
+        turn=0.30, lean=0.20 + 0.02 * b, breath=b,
+        head_tilt=0.20 + 0.02 * b, head_dy=-1.6 - 0.4 * b, head_dx=1.0,
+        arm_n=(0.16, 0.10), arm_f=(0.24, 0.10),
+        leg_n=(0.06, 0.24), leg_f=(0.18, 0.28),
+        bounce=-0.8, sway=0.3 * b, squash=-0.35,
+    )
+
+
+@motion(period=3.0, steps=16, expression="calm")
+def stretch(p: float) -> Pose:
+    """Arms up and wide, leaning slowly from side to side."""
+    s = wave(p)
+    return REST.but(
+        turn=0.10, lean=0.09 * s, head_tilt=0.10 * s,
+        arm_n=(-2.30 + 0.15 * s, -0.20), arm_f=(2.35 + 0.15 * s, 0.20), arm_f_front=True,
+        sway=-0.8 * s, bounce=0.6, squash=0.45,
+    )
+
+
+@motion(steps=10, loop=False, expression="joy")
+def high_five(p: float) -> Pose:
+    """Wind up, clap a raised hand forward, hold it."""
+    ready = REST.but(turn=0.55, lean=-0.08, arm_f=(-0.40, 0.90), arm_n=(-0.40, 0.50))
+    clap = REST.but(turn=0.55, lean=0.12, arm_f=(2.05, 0.15), arm_f_front=True, arm_n=(-0.55, 0.60), bounce=1.0)
+    return keyed(p, [(0.0, ready), (0.30, clap), (0.75, clap), (1.0, ready)])
+
+
 @motion(period=0.6, steps=8, expression="excited")
 def signature(p: float) -> Pose:
     s = wave(p)
@@ -251,6 +283,9 @@ BASE_MOTIONS: Dict[str, Motion] = {
     "dance": dance,
     "wave": wave_hello,
     "sleep": sleep,
+    "slump": slump,
+    "stretch": stretch,
+    "high_five": high_five,
     "signature": signature,
     "special": special,
     "quirk": quirk,

@@ -10,6 +10,7 @@ from typing import List, Optional
 
 from anime_stage.app import run_stage
 from anime_stage.characters import CharacterAgent, CharacterRegistry, update_agent_interactions
+from anime_stage.companion import Companion, ConfigError, load_config
 from anime_stage.layouts import render_grid_frame, render_stage_frame
 from anime_stage.particles import ParticleSystem
 from anime_stage.scenes import SCENE_ORDER
@@ -128,6 +129,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Target animation FPS (default: 24)",
     )
     parser.add_argument(
+        "--companion",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="React to tests, builds, git and coding agents through Pulse (default: on, see companion.toml)",
+    )
+    parser.add_argument(
         "--list",
         action="store_true",
         help="List all built-in and custom characters and exit",
@@ -179,6 +186,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         selected_ids = [s.id for s in resolved]
         open_picker = False
 
+    try:
+        config = load_config()
+    except ConfigError as e:
+        print(f"anime-stage: {e}", file=sys.stderr)
+        return 1
+    enabled = config.enabled if args.companion is None else args.companion
+
     return run_stage(
         registry=registry,
         initial_ids=selected_ids,
@@ -188,6 +202,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         open_picker_first=open_picker,
         renderer_mode=args.renderer,
         scanlines=args.scanlines,
+        companion=Companion(config, enabled=enabled),
     )
 
 

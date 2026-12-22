@@ -17,7 +17,8 @@ from anime_stage.engine.character import RenderState
 from anime_stage.engine.face import EXPRESSIONS
 
 ACTIONS = ["idle", "walk", "walk@0.27", "dash", "jump@0.3", "dance", "dance@0.4", "wave", "sleep",
-           "signature", "signature@0.5", "quirk", "special"]
+           "signature", "signature@0.5", "quirk", "special",
+           "slump", "stretch@0.25", "stretch@0.75", "high_five@0.5"]
 
 
 def main(argv: list[str]) -> int:
