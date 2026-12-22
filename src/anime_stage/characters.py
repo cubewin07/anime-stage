@@ -360,8 +360,12 @@ class CharacterAgent:
         duration: float = 2.0,
         rng: Optional[random.Random] = None,
         particles: Optional[ParticleSystem] = None,
+        heading: Optional[int] = None,
     ) -> None:
-        """Transition into an action with appropriate velocity, squash, and initial VFX."""
+        """Transition into an action with appropriate velocity, squash, and initial VFX.
+
+        `heading` (1 or -1) is where to walk or dash; by default the character decides.
+        """
         rng = rng or random.Random()
         self.action = action
         self.action_time = 0.0
@@ -370,8 +374,12 @@ class CharacterAgent:
         self.emit_accum = 0.0
         self.walking = action == "walk"
 
+        if heading is not None:
+            self.facing = heading
         if action == "walk":
-            if self.x < 0.18:
+            if heading is not None:
+                pass
+            elif self.x < 0.18:
                 self.facing = 1
             elif self.x > 0.82:
                 self.facing = -1
@@ -388,7 +396,9 @@ class CharacterAgent:
                     particles.emit_dust(self.x, self.ground_y_norm, count=5)
             self.vx = self.facing * rng.uniform(0.025, 0.06)
         elif action == "dash":
-            if self.x < 0.25:
+            if heading is not None:
+                pass
+            elif self.x < 0.25:
                 self.facing = 1
             elif self.x > 0.75:
                 self.facing = -1
@@ -485,7 +495,8 @@ class CharacterAgent:
         self.state_timer -= dt
         if self.state_timer <= 0.0 and self.y_offset <= 0.02:
             next_act, next_dur = self._pick_next_action(rng)
-            self.set_action(next_act, duration=next_dur, rng=rng, particles=particles)
+            heading = self.brain.heading if self.brain is not None and self.standing_action is None else None
+            self.set_action(next_act, duration=next_dur, rng=rng, particles=particles, heading=heading)
 
         # Horizontal movement & boundary bounce.
         if abs(self.vx) > 1e-4:

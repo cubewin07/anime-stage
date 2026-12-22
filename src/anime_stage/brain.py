@@ -195,6 +195,7 @@ class Brain:
     mood: str = "happy"
     chatter_cooldown: float = 3.0
     target_x: Optional[float] = None
+    heading: Optional[int] = None  # direction of the chosen action, None if it does not matter
     # Mood -> extra score from something that happened. Fades by MOOD_FADE per second.
     nudges: Dict[str, float] = field(default_factory=dict)
 
@@ -312,22 +313,22 @@ class Brain:
                 choice = k
                 break
 
-        self.target_x = None
+        self.target_x = self.heading = None
         if choice in ("approach", "avoid"):
             friend, foe = self._closest_by_affinity(agent, others)
             other = friend if choice == "approach" else foe
             if other is not None:
                 if choice == "approach":
                     self.target_x = other.x
-                    agent.facing = 1 if other.x >= agent.x else -1
+                    self.heading = 1 if other.x >= agent.x else -1
                 else:
-                    agent.facing = -1 if other.x >= agent.x else 1
+                    self.heading = -1 if other.x >= agent.x else 1
             choice = "walk"
         elif choice == "chase":
             quarry = self._chase_target(agent, others)
             if quarry is not None:
                 self.target_x = quarry.x
-                agent.facing = 1 if quarry.x >= agent.x else -1
+                self.heading = 1 if quarry.x >= agent.x else -1
             choice = "dash"
         lo, hi = _DURATIONS.get(choice, (1.5, 2.5))
         return choice, rng.uniform(lo, hi)
