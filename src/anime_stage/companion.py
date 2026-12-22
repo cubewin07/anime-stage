@@ -329,8 +329,8 @@ class Companion:
             if reaction:
                 self._react(reaction, event, cast)
         if self.config.break_after and self._remind_at is not None and now >= self._remind_at and not self._away:
-            self._remind_at = now + BREAK_REPEAT
-            self._react("break", None, cast)
+            if self._react("break", None, cast):  # otherwise as soon as nothing is in its way
+                self._remind_at = now + BREAK_REPEAT
         self._direct(cast, dt, now)
 
     def _direct(self, cast: Sequence[Tuple[CharacterAgent, ParticleSystem]], dt: float, now: float) -> None:
@@ -390,10 +390,11 @@ class Companion:
 
     def _react(
         self, reaction: str, event: Optional[Event], cast: Sequence[Tuple[CharacterAgent, ParticleSystem]]
-    ) -> None:
+    ) -> bool:
+        """Play a reaction. Returns False if something more important prevents it."""
         priority = _PRIORITY[reaction]
         if self._focus or (self._busy > 0.0 and priority < self._priority):
-            return
+            return False
         repo = _repo_name(event) if event is not None else ""
         agents = [agent for agent, _ in cast]
         speaker = self._sociable(agents)
@@ -430,6 +431,7 @@ class Companion:
 
         self._priority, self._busy = priority, duration
         self._say(speaker, line, repo or "Your agent", max(3.0, duration))
+        return True
 
     def _play(
         self,

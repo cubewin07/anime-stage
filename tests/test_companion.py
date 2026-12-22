@@ -264,6 +264,16 @@ def test_repeated_presence_does_not_restart_the_break_timer() -> None:
     assert stage.actions == ["stretch"] * 3
 
 
+def test_a_break_reminder_waits_for_the_end_of_focus() -> None:
+    stage = Stage()
+    stage.event("state/user/presence", status="active")
+    stage.event("state/user/focus", active=True)
+    stage.skip(95 * 60)
+    assert "stretch" not in stage.actions
+    stage.event("state/user/focus", cleared=True)
+    assert stage.actions == ["stretch"] * 3
+
+
 def test_sleep_of_the_mac_is_a_break() -> None:
     stage = Stage()
     stage.event("state/user/presence", status="active")
