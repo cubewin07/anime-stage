@@ -255,6 +255,15 @@ def test_break_reminder() -> None:
     assert "stretch" not in stage.actions  # the break counted
 
 
+def test_repeated_presence_does_not_restart_the_break_timer() -> None:
+    stage = Stage()
+    stage.event("state/user/presence", status="active")
+    stage.skip(80 * 60)
+    stage.event("state/user/presence", status="active")
+    stage.skip(11 * 60)
+    assert stage.actions == ["stretch"] * 3
+
+
 def test_sleep_of_the_mac_is_a_break() -> None:
     stage = Stage()
     stage.event("state/user/presence", status="active")

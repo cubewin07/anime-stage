@@ -296,7 +296,7 @@ class Companion:
             if self._idle_since is None:
                 self._idle_since = now - IDLE_DELAY
             return
-        rested = self._idle_since is None or now - self._idle_since >= BREAK_LENGTH
+        rested = self._idle_since is not None and now - self._idle_since >= BREAK_LENGTH
         self._idle_since = None
         if self._active_since is None or rested:
             self._active_since = now
