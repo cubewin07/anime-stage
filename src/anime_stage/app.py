@@ -12,7 +12,8 @@ from anime_stage.characters import (
     CharacterSpec,
     update_agent_interactions,
 )
-from anime_stage.layouts import render_grid_frame, render_stage_frame
+from anime_stage.companion import Companion
+from anime_stage.layouts import chatter_overlays, render_grid_frame, render_stage_frame
 from anime_stage.particles import ParticleSystem
 from anime_stage.picker import run_picker
 from anime_stage.scenes import SCENE_ORDER, SCENES
@@ -27,7 +28,7 @@ from anime_stage.terminal import (
     read_key,
 )
 
-_NEXT_ACTION_CYCLE = ("signature", "jump", "dash", "dance", "wave", "sleep")
+_NEXT_ACTION_CYCLE = ("signature", "quirk", "jump", "dash", "dance", "wave", "sleep")
 Renderer = Union[KittyGraphicsRenderer, HalfBlockRenderer]
 
 
@@ -44,6 +45,7 @@ def _help_overlays(
     renderer: Renderer,
     speed: float,
     specs: List[CharacterSpec],
+    companion: Companion,
 ) -> List[Overlay]:
     """Compact corner keybind overlay shown only when toggled via '?'."""
     names = ", ".join(s.name for s in specs[:3])
@@ -55,7 +57,9 @@ def _help_overlays(
         f" Active: {names} ",
         " p: Picker  l: Stage/Grid   b: Backdrop   Space: Burst ",
         " d: Dance   n: Next Action  g: Pixel/Half c: Scanlines  ",
-        " r: Random  +/-: Speed      ?: Hide Help  q/Esc: Quit  ",
+        " r: Random  t: Chatter      +/-: Speed    ?: Hide Help ",
+        f" w: Work companion [{companion.status}] ",
+        " q/Esc: Quit ",
     ]
     width = min(cols - 2, max(len(line) for line in lines))
     overlays: List[Overlay] = []
@@ -83,6 +87,7 @@ def run_stage(
     open_picker_first: bool = False,
     renderer_mode: str = "auto",
     scanlines: bool = False,
+    companion: Optional[Companion] = None,
 ) -> int:
     """Run the full-screen animated anime stage until the user quits."""
     rng = random.Random()
@@ -98,7 +103,8 @@ def run_stage(
     current_mode = mode if mode in ("stage", "grid") else "stage"
     current_scene = scene_id if scene_id in SCENES else SCENE_ORDER[0]
 
-    with TerminalSession(clear_kitty=True) as session:
+    companion = companion or Companion(enabled=False)
+    with companion, TerminalSession(clear_kitty=True) as session:
         if open_picker_first:
             picked = run_picker(
                 session,
@@ -107,6 +113,7 @@ def run_stage(
                 initial_selected=selected_ids or ["kitsune", "ronin", "slime"],
                 initial_mode=current_mode,
                 initial_scene=current_scene,
+                on_frame=lambda: companion.update([], [], 0.0),
             )
             if picked is None:
                 return 0
@@ -123,6 +130,7 @@ def run_stage(
 
         speed = 1.0
         show_help = False
+        show_chatter = True
         grid_special_timer = 0.0
         next_action_idx = 0
         sim_time = 0.0
@@ -143,10 +151,22 @@ def run_stage(
             px_w, px_h = renderer.preferred_canvas_size(cols, rows)
 
             if current_mode == "stage":
+                companion.update(agents, [stage_particles] * len(agents), raw_dt)
+            else:
+                companion.update(panel_agents, panel_particles, raw_dt)
+
+            is_kitty = isinstance(renderer, KittyGraphicsRenderer)
+            if current_mode == "stage":
                 update_agent_interactions(agents, dt, rng, particles=stage_particles)
                 stage_particles.step(dt)
                 frame = render_stage_frame(
-                    agents, current_scene, px_w, px_h, sim_time, particles=stage_particles
+                    agents,
+                    current_scene,
+                    px_w,
+                    px_h,
+                    sim_time,
+                    particles=stage_particles,
+                    chatter_icons=(show_chatter and not is_kitty),
                 )
             else:
                 grid_special_timer = max(0.0, grid_special_timer - dt)
@@ -164,12 +184,14 @@ def run_stage(
                     panel_particles=panel_particles,
                 )
 
-            overlays = (
-                _help_overlays(cols, rows, current_mode, current_scene, renderer, speed, specs)
-                if show_help
-                else None
-            )
-            renderer.present(frame, overlays=overlays, cols=cols, rows=rows)
+            overlays: List[Overlay] = []
+            if show_chatter and current_mode == "stage" and is_kitty:
+                overlays.extend(chatter_overlays(agents, px_w, px_h, cols, rows))
+            if show_help:
+                overlays.extend(
+                    _help_overlays(cols, rows, current_mode, current_scene, renderer, speed, specs, companion)
+                )
+            renderer.present(frame, overlays=overlays or None, cols=cols, rows=rows)
 
             elapsed = time.monotonic() - loop_start
             wait = max(0.0, frame_interval - elapsed)
@@ -187,6 +209,7 @@ def run_stage(
                     initial_selected=[s.id for s in specs],
                     initial_mode=current_mode,
                     initial_scene=current_scene,
+                    on_frame=lambda: companion.update([], [], 0.0),
                 )
                 if picked is None:
                     return 0
@@ -251,6 +274,10 @@ def run_stage(
                 speed = min(2.5, round(speed + 0.25, 2))
             elif key == "-":
                 speed = max(0.5, round(speed - 0.25, 2))
+            elif key == "t":
+                show_chatter = not show_chatter
+            elif key == "w":
+                companion.toggle(agents + panel_agents)
             elif key == "?":
                 show_help = not show_help
                 renderer.invalidate()

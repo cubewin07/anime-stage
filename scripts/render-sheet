@@ -1,0 +1,80 @@
+#!/usr/bin/env -S uv run python
+"""Dev tool: render a contact sheet of roster characters x actions (+ expressions).
+
+Usage: scripts/render-sheet OUT.png [char_id ...] [--size N] [--scale N] [--expressions]
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+import numpy as np
+from PIL import Image
+
+from anime_stage import roster
+from anime_stage.engine.character import RenderState
+from anime_stage.engine.face import EXPRESSIONS
+
+ACTIONS = ["idle", "walk", "walk@0.27", "dash", "jump@0.3", "dance", "dance@0.4", "wave", "sleep",
+           "signature", "signature@0.5", "quirk", "special",
+           "slump", "stretch@0.25", "stretch@0.75", "high_five@0.5"]
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("out")
+    ap.add_argument("chars", nargs="*")
+    ap.add_argument("--size", type=int, default=64, help="sprite height in pixels")
+    ap.add_argument("--scale", type=int, default=3)
+    ap.add_argument("--expressions", action="store_true")
+    ap.add_argument("--cols", type=int, default=0, help="wrap each character onto rows of this many tiles")
+    ap.add_argument("--small", type=int, default=0, help="append a column at this smaller sprite height")
+    args = ap.parse_args(argv)
+
+    defs = [roster.get(c) for c in args.chars] if args.chars else roster.all_defs()
+    rows = []
+    for d in defs:
+        if d is None:
+            continue
+        ch = d.character()
+        tiles = []
+        for a in ACTIONS:
+            name, _, at = a.partition("@")
+            t = float(at) if at else 0.0
+            m = ch.motion_for(name)
+            st = RenderState(action=name, t=t * m.period if m.loop else 0.0, progress=t if not m.loop else 0.45,
+                             blink_seed=0.5)
+            tiles.append(ch.render(st, size=args.size))
+        if args.small:
+            small = ch.render(RenderState(t=0.0), size=args.small)
+            pad = np.zeros_like(tiles[0])
+            sh, sw = small.shape[:2]
+            pad[-sh:, (pad.shape[1] - sw) // 2 : (pad.shape[1] - sw) // 2 + sw] = small
+            tiles.append(pad)
+        cols = args.cols or len(tiles)
+        for i in range(0, len(tiles), cols):
+            chunk = tiles[i : i + cols]
+            chunk += [np.zeros_like(tiles[0])] * (cols - len(chunk))
+            rows.append(np.concatenate(chunk, axis=1))
+        if args.expressions:
+            et = [ch.render(RenderState(t=0.6, expression=e, blink_seed=0.9), size=args.size) for e in EXPRESSIONS]
+            for i in range(0, len(et), cols):
+                chunk = et[i : i + cols]
+                chunk += [np.zeros_like(et[0])] * (cols - len(chunk))
+                rows.append(np.concatenate(chunk, axis=1))
+    width = max(r.shape[1] for r in rows)
+    rows = [np.pad(r, ((0, 0), (0, width - r.shape[1]), (0, 0))) for r in rows]
+    sheet = np.concatenate(rows, axis=0)
+    yy, xx = np.indices(sheet.shape[:2])
+    bg = np.where((((yy // 8) + (xx // 8)) % 2 == 0)[..., None], (66, 70, 98), (76, 80, 110)).astype(np.float32)
+    a = sheet[..., 3:].astype(np.float32) / 255.0
+    rgb = (sheet[..., :3] * a + bg * (1 - a)).astype(np.uint8)
+    img = Image.fromarray(rgb)
+    img.resize((img.width * args.scale, img.height * args.scale), Image.NEAREST).save(args.out)
+    print(f"wrote {args.out} ({len(rows)} rows)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
