@@ -11,6 +11,7 @@ from PIL import Image
 
 from anime_stage import roster
 from anime_stage.engine.character import SPRITE, RenderState
+from anime_stage.engine.motion import BASE_MOTIONS
 from anime_stage.engine.palette import NEUTRAL_LIGHT, Light
 
 RGBA = Tuple[int, int, int, int]
@@ -18,18 +19,7 @@ RGB = Tuple[int, int, int]
 
 BASE_H = SPRITE
 
-ACTIONS: Tuple[str, ...] = (
-    "idle",
-    "walk",
-    "jump",
-    "dash",
-    "dance",
-    "sleep",
-    "wave",
-    "signature",
-    "special",
-    "quirk",
-)
+ACTIONS: Tuple[str, ...] = tuple(BASE_MOTIONS)
 
 
 def _blink_seed(char_id: str) -> float:
@@ -63,10 +53,11 @@ def render_builtin_sprite(
         resolved = "special"
     elif walking and resolved == "idle":
         resolved = "walk"
-    if resolved not in ACTIONS:
-        resolved = "idle"
     defn = roster.get(char_id) or roster.get("slime")
     assert defn is not None
+    character = defn.character()
+    if resolved not in character.motions:
+        resolved = "idle"
     progress = action_progress
     if resolved == "jump" and air is None and not landed and progress <= 0.0:
         progress = (t * 4.5 / math.pi) % 1.0  # stateless callers (previews, tiles) hop on a fixed beat
@@ -88,7 +79,7 @@ def render_builtin_sprite(
         landed=landed,
         squash=(squash_x, squash_y),
     )
-    sprite = defn.character().render(state, light=sprite_light, size=max(8, int(target_h)))
+    sprite = character.render(state, light=sprite_light, size=max(8, int(target_h)))
     return np.ascontiguousarray(sprite[:, ::-1] if facing < 0 else sprite)
 
 

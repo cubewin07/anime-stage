@@ -211,3 +211,17 @@ def test_all_character_particle_emitters_render_and_expire() -> None:
         for _ in range(40):
             ps.step(0.1)
         assert len(ps.particles) == 0
+
+
+def test_companion_motions_reach_the_screen() -> None:
+    """The stage must draw what the companion asks for, not fall back to idle."""
+    for spec in BUILTIN_SPECS:
+        def draw(action: str) -> np.ndarray:
+            return spec.render_sprite(
+                target_h=64, t=0.4, walking=False, special=0.0, facing=1, action=action,
+                action_progress=0.5, expression="calm",
+            )
+
+        idle = draw("idle")
+        for action in ("slump", "stretch", "high_five"):
+            assert not np.array_equal(draw(action), idle), (spec.id, action)
