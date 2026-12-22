@@ -495,7 +495,7 @@ class KittyGraphicsRenderer:
         h, w, _ = scaled.shape
         if self.image_format == "png":
             buf = io.BytesIO()
-            Image.fromarray(scaled, mode="RGB").save(buf, format="PNG", compress_level=1)
+            Image.fromarray(scaled).save(buf, format="PNG", compress_level=1)
             return "f=100", base64.b64encode(buf.getvalue()).decode("ascii")
         data = zlib.compress(np.ascontiguousarray(scaled).tobytes(), 1)
         return f"f=24,s={w},v={h},o=z", base64.b64encode(data).decode("ascii")

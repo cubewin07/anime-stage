@@ -112,7 +112,7 @@ def scale_rgba_to_height(
     scaled_h = max(8, int(round(target_h * squash_y)))
     scaled_w = max(8, int(round(target_h * (src_w / max(1, src_h)) * squash_x)))
     arr = frame_rgba[:, ::-1] if flip_x else frame_rgba
-    img = Image.fromarray(arr, mode="RGBA")
+    img = Image.fromarray(arr)
     resampling = Image.Resampling.NEAREST if src_h <= 96 else Image.Resampling.BILINEAR
     return np.asarray(img.resize((scaled_w, scaled_h), resampling), dtype=np.uint8)
 
@@ -127,14 +127,13 @@ def cover_crop_resize(frame: np.ndarray, target_w: int, target_h: int) -> np.nda
     scaled_w = max(target_w, int(math.ceil(src_w * scale)))
     scaled_h = max(target_h, int(math.ceil(src_h * scale)))
 
-    mode = "RGBA" if frame.shape[2] == 4 else "RGB"
     resampling = Image.Resampling.NEAREST if src_h <= 96 else Image.Resampling.BILINEAR
-    img = Image.fromarray(frame, mode=mode).resize((scaled_w, scaled_h), resampling)
+    img = Image.fromarray(frame).resize((scaled_w, scaled_h), resampling)
     x0 = (scaled_w - target_w) // 2
     y0 = (scaled_h - target_h) // 2
     cropped = img.crop((x0, y0, x0 + target_w, y0 + target_h))
     arr = np.asarray(cropped, dtype=np.uint8)
-    if mode == "RGBA":
+    if arr.shape[2] == 4:
         alpha = arr[:, :, 3:4].astype(np.float32) / 255.0
         bg = np.array([22, 20, 44], dtype=np.float32)
         rgb = arr[:, :, :3].astype(np.float32) * alpha + bg * (1.0 - alpha)
