@@ -181,6 +181,16 @@ def test_a_waiting_agent_brings_one_character_to_the_front_until_answered() -> N
     assert [a.depth for a in stage.agents] == pytest.approx(depths)
 
 
+def test_a_waiting_event_that_arrives_too_late_is_ignored() -> None:
+    stage = Stage()
+    for sessions in ({"s": "running"}, {}):  # answered already, or the session has ended
+        stage.agent_state(**sessions)
+        stage.event("dev/agent/waiting", session="s", repo="me/app")  # Pulse sends no new state
+        stage.run(5)
+        assert not any(a.standing_action for a in stage.agents)
+        assert not stage.bubbles
+
+
 def test_waiting_is_known_after_a_restart_and_forgotten_on_reset() -> None:
     stage = Stage()
     stage.event("state/dev/agents", replay=True, sessions={"s": "waiting"})

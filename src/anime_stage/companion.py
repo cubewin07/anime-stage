@@ -273,8 +273,8 @@ class Companion:
         elif event.topic == "dev/agent/waiting" and not event.replay:
             session = event.data.get("session")
             if isinstance(session, str):
-                # The state follows right after this event, but only the event has the name.
-                self._agents.setdefault("sessions", {})[session] = "waiting"
+                # Only the event has the name. Whether the agent waits is up to the state, which
+                # follows right after: Pulse ignores events that arrive too late, and so must we.
                 self._waiting_repos[session] = _repo_name(event)
                 self._call_in = 0.0
         elif event.topic in _REACTIONS and not event.replay and not event.data.get("refresh"):
