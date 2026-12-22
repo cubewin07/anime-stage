@@ -340,6 +340,31 @@ def test_toggle_releases_the_cast() -> None:
     assert stage.companion.status == "on, waiting for Pulse"
 
 
+def test_what_happened_in_the_picker_is_not_news() -> None:
+    stage = Stage()
+    before = stage.actions
+    stage.event("state/user/presence", status="active")
+    for minute in range(91):  # the picker calls update without a cast
+        stage.companion._feed.events.append(Event(topic="dev/test/fail", data={"repo": "me/app"}))
+        stage.now += 60
+        stage.companion._last_update = stage.now - 0.05
+        stage.companion.update([], [], 0.0)
+    stage.agent_state(s="waiting")
+    assert "slump" not in stage.actions
+    assert stage.actions == ["stretch"] * 3  # the time in the picker was no break
+    assert before != stage.actions
+
+
+def test_what_happened_while_the_stage_was_stopped_is_not_news() -> None:
+    stage = Stage()
+    before = stage.actions
+    stage.now += 60
+    stage.event("dev/test/fail")
+    assert stage.actions == before
+    stage.event("dev/test/fail")
+    assert stage.actions == ["slump"] * 3
+
+
 def test_switches() -> None:
     stage = Stage(config=parse_config({"tests": False, "agents": False, "sleep_when_away": False}))
     before = stage.actions

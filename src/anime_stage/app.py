@@ -113,6 +113,7 @@ def run_stage(
                 initial_selected=selected_ids or ["kitsune", "ronin", "slime"],
                 initial_mode=current_mode,
                 initial_scene=current_scene,
+                on_frame=lambda: companion.update([], [], 0.0),
             )
             if picked is None:
                 return 0
@@ -208,6 +209,7 @@ def run_stage(
                     initial_selected=[s.id for s in specs],
                     initial_mode=current_mode,
                     initial_scene=current_scene,
+                    on_frame=lambda: companion.update([], [], 0.0),
                 )
                 if picked is None:
                     return 0

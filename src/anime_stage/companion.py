@@ -30,6 +30,7 @@ TOPICS = ("dev/#", "state/dev/agents", "state/user/presence", "state/user/focus"
 BREAK_LENGTH = 5 * 60.0  # being away this long counts as a break
 IDLE_DELAY = 2 * 60.0  # Pulse reports "idle" this long after the last input (its default)
 BREAK_REPEAT = 30 * 60.0
+STOPPED = 5.0  # no frame for this long (Ctrl-Z, sleep): what happened meanwhile is not news
 CALL_INTERVAL = 25.0  # seconds between the bubbles of a character that waits for you
 FRONT = 0.95  # stage depth closest to the viewer
 
@@ -319,10 +320,14 @@ class Companion:
     def update(
         self, agents: Sequence[CharacterAgent], particles: Sequence[ParticleSystem], dt: float
     ) -> None:
-        """Take in new events and direct the agents on screen (particles: one per agent)."""
-        if self._feed is None or not agents:
+        """Take in new events and direct the agents on screen (particles: one per agent).
+
+        Without agents, for example in the picker, it only keeps track of what happens.
+        """
+        if self._feed is None:
             return
         now = self._clock()
+        stopped = now - self._last_update >= STOPPED
         if now - self._last_update >= BREAK_LENGTH and self._active_since is not None:
             self._active_since = now  # the Mac slept, or the stage was stopped
             self._remind_at = now + self.config.break_after
@@ -333,8 +338,10 @@ class Companion:
         cast = list(zip(agents, particles))
         for event in self._feed.poll():
             reaction = self._handle(event, now)
-            if reaction:
+            if reaction and cast and not stopped:
                 self._react(reaction, event, cast)
+        if not cast:
+            return
         if self.config.break_after and self._remind_at is not None and now >= self._remind_at and not self._away:
             if self._react("break", None, cast):  # otherwise as soon as nothing is in its way
                 self._reminded_at = now

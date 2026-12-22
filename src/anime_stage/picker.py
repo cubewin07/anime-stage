@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import List, Optional, Protocol, Set
+from typing import Callable, List, Optional, Protocol, Set
 
 import numpy as np
 
@@ -225,6 +225,7 @@ def run_picker(
     initial_selected: Optional[List[str]] = None,
     initial_mode: str = "stage",
     initial_scene: str = "sakura",
+    on_frame: Optional[Callable[[], None]] = None,
 ) -> Optional[PickerResult]:
     """Show the full-screen multi-select picker and return user choices or None if quit."""
     registry.reload()
@@ -242,6 +243,8 @@ def run_picker(
     start = time.monotonic()
 
     while True:
+        if on_frame is not None:
+            on_frame()
         if session.consume_resize():
             renderer.invalidate()
 
