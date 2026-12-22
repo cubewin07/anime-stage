@@ -274,6 +274,21 @@ def test_a_break_reminder_waits_for_the_end_of_focus() -> None:
     assert stage.actions == ["stretch"] * 3
 
 
+def test_a_reconnect_does_not_repeat_the_break_reminder() -> None:
+    stage = Stage()
+    ts = datetime.fromtimestamp(NOON - 89 * 60, timezone.utc).isoformat()
+    stage.event("state/user/presence", replay=True, ts=ts, status="active")
+    stage.skip(2 * 60)
+    assert stage.actions == ["stretch"] * 3
+    stage.run(20)
+    stage.send(Event(kind="reset"))
+    stage.event("state/user/presence", replay=True, ts=ts, status="active")
+    stage.run(1)
+    assert "stretch" not in stage.actions
+    stage.skip(BREAK_REPEAT)
+    assert stage.actions == ["stretch"] * 3
+
+
 def test_sleep_of_the_mac_is_a_break() -> None:
     stage = Stage()
     stage.event("state/user/presence", status="active")

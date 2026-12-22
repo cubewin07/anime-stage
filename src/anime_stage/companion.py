@@ -215,6 +215,7 @@ class Companion:
         self._busy = 0.0  # seconds left of the current reaction
         self._last_run: Dict[str, bool] = {}  # repository and kind -> passed
         self._last_update = clock()
+        self._reminded_at: Optional[float] = None  # kept when Pulse restarts
 
     def _forget(self) -> None:
         """Pulse is gone, or events were lost: nothing is known any more."""
@@ -307,6 +308,8 @@ class Companion:
                 except ValueError:
                     pass
             self._remind_at = self._active_since + self.config.break_after
+            if event.replay and self._reminded_at is not None:  # maybe the same stretch of work
+                self._remind_at = max(self._remind_at, self._reminded_at + BREAK_REPEAT)
 
     # ------------------------------------------------------------ output
     def update(
@@ -330,6 +333,7 @@ class Companion:
                 self._react(reaction, event, cast)
         if self.config.break_after and self._remind_at is not None and now >= self._remind_at and not self._away:
             if self._react("break", None, cast):  # otherwise as soon as nothing is in its way
+                self._reminded_at = now
                 self._remind_at = now + BREAK_REPEAT
         self._direct(cast, dt, now)
 
