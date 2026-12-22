@@ -28,6 +28,7 @@ from anime_stage.pulse_client import Client, Event, PulseError, Subscription
 TOPICS = ("dev/#", "state/dev/agents", "state/user/presence", "state/user/focus")
 
 BREAK_LENGTH = 5 * 60.0  # being away this long counts as a break
+IDLE_DELAY = 2 * 60.0  # Pulse reports "idle" this long after the last input (its default)
 BREAK_REPEAT = 30 * 60.0
 CALL_INTERVAL = 25.0  # seconds between the bubbles of a character that waits for you
 FRONT = 0.95  # stage depth closest to the viewer
@@ -293,7 +294,7 @@ class Companion:
         self._away = not active and not event.cleared
         if not active:
             if self._idle_since is None:
-                self._idle_since = now
+                self._idle_since = now - IDLE_DELAY
             return
         rested = self._idle_since is None or now - self._idle_since >= BREAK_LENGTH
         self._idle_since = None

@@ -19,6 +19,7 @@ from anime_stage.companion import (
     BREAK_LENGTH,
     BREAK_REPEAT,
     FRONT,
+    IDLE_DELAY,
     Companion,
     Config,
     ConfigError,
@@ -238,7 +239,7 @@ def test_break_reminder() -> None:
     stage.skip(29 * 60)
     assert "stretch" not in stage.actions
     stage.event("state/user/presence", status="idle")  # too short to be a break
-    stage.skip(BREAK_LENGTH - 60)
+    stage.skip(BREAK_LENGTH - IDLE_DELAY - 60)
     stage.event("state/user/presence", status="active")
     stage.run(1)
     assert stage.actions == ["stretch"] * 3
@@ -247,7 +248,7 @@ def test_break_reminder() -> None:
     stage.run(20)
     assert "stretch" not in stage.actions
     stage.event("state/user/presence", status="idle")
-    stage.skip(BREAK_LENGTH + 60)
+    stage.skip(BREAK_LENGTH - IDLE_DELAY)  # Pulse noticed only after a while
     stage.event("state/user/presence", status="active")
     stage.run(10)
     stage.skip(BREAK_REPEAT + 60)
