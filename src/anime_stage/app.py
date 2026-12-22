@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import random
 import time
-from typing import List, Optional, Union
+from contextlib import contextmanager
+from typing import Iterator, List, Optional, Union
 
+from anime_stage.buddy import TICK_S, BuddySession
+from anime_stage.buddy_ui import buddy_overlays
 from anime_stage.characters import (
     CharacterAgent,
     CharacterRegistry,
@@ -14,6 +17,7 @@ from anime_stage.characters import (
 )
 from anime_stage.companion import Companion
 from anime_stage.layouts import chatter_overlays, render_grid_frame, render_stage_frame
+from anime_stage.memory import BuddyMemory
 from anime_stage.particles import ParticleSystem
 from anime_stage.picker import run_picker
 from anime_stage.scenes import SCENE_ORDER, SCENES
@@ -28,6 +32,8 @@ from anime_stage.terminal import (
     read_key,
 )
 
+FEELS = ("buddy", "lively")
+SAVE_EVERY = 30.0
 _NEXT_ACTION_CYCLE = ("signature", "quirk", "jump", "dash", "dance", "wave", "sleep")
 Renderer = Union[KittyGraphicsRenderer, HalfBlockRenderer]
 
@@ -35,6 +41,15 @@ Renderer = Union[KittyGraphicsRenderer, HalfBlockRenderer]
 def _make_renderer(mode: str, scanlines: bool = False) -> Renderer:
     resolved = detect_renderer_mode(mode)
     return KittyGraphicsRenderer(crt_scanlines=scanlines) if resolved == "kitty" else HalfBlockRenderer()
+
+
+@contextmanager
+def _saving(memory: BuddyMemory) -> Iterator[None]:
+    """Save what the buddies remember, however the stage ends."""
+    try:
+        yield
+    finally:
+        memory.save()
 
 
 def _help_overlays(
@@ -46,6 +61,7 @@ def _help_overlays(
     speed: float,
     specs: List[CharacterSpec],
     companion: Companion,
+    feel: str = "lively",
 ) -> List[Overlay]:
     """Compact corner keybind overlay shown only when toggled via '?'."""
     names = ", ".join(s.name for s in specs[:3])
@@ -53,14 +69,22 @@ def _help_overlays(
         names += f" +{len(specs) - 3}"
     scan_tag = " CRT" if isinstance(renderer, KittyGraphicsRenderer) and renderer.crt_scanlines else ""
     lines = [
-        f" Anime Stage [{mode.upper()} · {SCENES[scene_id].name} · {renderer.mode_name.upper()}{scan_tag} · {speed:.1f}x] ",
+        f" Anime Stage [{feel.upper()} · {mode.upper()} · {SCENES[scene_id].name} · {renderer.mode_name.upper()}{scan_tag} · {speed:.1f}x] ",
         f" Active: {names} ",
-        " p: Picker  l: Stage/Grid   b: Backdrop   Space: Burst ",
-        " d: Dance   n: Next Action  g: Pixel/Half c: Scanlines  ",
-        " r: Random  t: Chatter      +/-: Speed    ?: Hide Help ",
-        f" w: Work companion [{companion.status}] ",
-        " q/Esc: Quit ",
     ]
+    if feel == "buddy":
+        lines += [
+            " Space/h: Pet  t: Talk  Tab/←/→: Focus  i: Card  m: Mute ",
+            " p: Picker  l: Stage/Grid   b: Backdrop   f: Lively feel ",
+            " r: Random  g: Pixel/Half   c: Scanlines  +/-: Speed    ",
+        ]
+    else:
+        lines += [
+            " p: Picker  l: Stage/Grid   b: Backdrop   Space: Burst ",
+            " d: Dance   n: Next Action  g: Pixel/Half c: Scanlines  ",
+            " r: Random  t: Chatter      +/-: Speed    f: Buddy feel ",
+        ]
+    lines += [f" w: Work companion [{companion.status}] ", " ?: Hide Help  q/Esc: Quit "]
     width = min(cols - 2, max(len(line) for line in lines))
     overlays: List[Overlay] = []
     for r_idx, line in enumerate(lines):
@@ -71,9 +95,9 @@ def _help_overlays(
 
 
 def _make_grid_state(
-    specs: List[CharacterSpec], rng: random.Random
+    specs: List[CharacterSpec], rng: random.Random, calm: bool = False
 ) -> tuple[List[CharacterAgent], List[ParticleSystem]]:
-    panel_agents = CharacterAgent.create_group(specs, rng=rng, confined=True)
+    panel_agents = CharacterAgent.create_group(specs, rng=rng, confined=True, calm=calm)
     panel_particles = [ParticleSystem(max_particles=48, seed=100 + i) for i in range(len(specs))]
     return panel_agents, panel_particles
 
@@ -88,8 +112,14 @@ def run_stage(
     renderer_mode: str = "auto",
     scanlines: bool = False,
     companion: Optional[Companion] = None,
+    feel: str = "buddy",
+    buddies: Optional[BuddySession] = None,
 ) -> int:
-    """Run the full-screen animated anime stage until the user quits."""
+    """Run the full-screen animated anime stage until the user quits.
+
+    feel "buddy": calm companions that rest, talk, remember you and like being petted.
+    feel "lively": the characters roam, meet and show off.
+    """
     rng = random.Random()
     crt_enabled = scanlines
     renderer: Renderer = _make_renderer(renderer_mode, scanlines=crt_enabled)
@@ -103,8 +133,11 @@ def run_stage(
     current_mode = mode if mode in ("stage", "grid") else "stage"
     current_scene = scene_id if scene_id in SCENES else SCENE_ORDER[0]
 
+    current_feel = feel if feel in FEELS else FEELS[0]
+
     companion = companion or Companion(enabled=False)
-    with companion, TerminalSession(clear_kitty=True) as session:
+    buddies = buddies or BuddySession(BuddyMemory.load())
+    with companion, _saving(buddies.memory), TerminalSession(clear_kitty=True) as session:
         if open_picker_first:
             picked = run_picker(
                 session,
@@ -114,9 +147,11 @@ def run_stage(
                 initial_mode=current_mode,
                 initial_scene=current_scene,
                 on_frame=lambda: companion.update([], [], 0.0),
+                initial_feel=current_feel,
             )
             if picked is None:
                 return 0
+            current_feel = picked.feel
             selected_ids = picked.selected_ids
             current_mode = picked.mode
             current_scene = picked.scene_id
@@ -124,9 +159,7 @@ def run_stage(
         specs = registry.resolve_selection(selected_ids)
         if not specs:
             specs = registry.all()[:1]
-        agents = CharacterAgent.create_group(specs, rng=rng)
         stage_particles = ParticleSystem(max_particles=140)
-        panel_agents, panel_particles = _make_grid_state(specs, rng)
 
         speed = 1.0
         show_help = False
@@ -134,6 +167,24 @@ def run_stage(
         grid_special_timer = 0.0
         next_action_idx = 0
         sim_time = 0.0
+        next_save = time.monotonic() + SAVE_EVERY
+
+        def recast() -> None:
+            """Put `specs` on the stage in the current feel."""
+            nonlocal agents, panel_agents, panel_particles
+            calm = current_feel == "buddy"
+            agents = CharacterAgent.create_group(specs, rng=rng, calm=calm)
+            panel_agents, panel_particles = _make_grid_state(specs, rng, calm)
+            stage_particles.clear()
+            companion.voice = buddies.voice if calm else None
+            companion.on_reaction = buddies.reacted if calm else None
+            if calm:
+                buddies.cast(specs, int(sim_time / TICK_S))
+
+        agents: List[CharacterAgent] = []
+        panel_agents: List[CharacterAgent] = []
+        panel_particles: List[ParticleSystem] = []
+        recast()
         last_tick = time.monotonic()
         renderer.invalidate()
 
@@ -156,8 +207,19 @@ def run_stage(
                 companion.update(panel_agents, panel_particles, raw_dt)
 
             is_kitty = isinstance(renderer, KittyGraphicsRenderer)
+            buddy_feel = current_feel == "buddy"
+            if buddy_feel:
+                shown = agents if current_mode == "stage" else panel_agents
+                systems = [stage_particles] * len(agents) if current_mode == "stage" else panel_particles
+                buddies.update(
+                    shown, systems, sim_time, current_scene,
+                    work=companion.enabled, pulse=companion.connected,
+                )
+                for buddy, system in zip(shown, systems):
+                    buddy.step(dt, rng, particles=system)
             if current_mode == "stage":
-                update_agent_interactions(agents, dt, rng, particles=stage_particles)
+                if not buddy_feel:
+                    update_agent_interactions(agents, dt, rng, particles=stage_particles)
                 stage_particles.step(dt)
                 frame = render_stage_frame(
                     agents,
@@ -166,12 +228,13 @@ def run_stage(
                     px_h,
                     sim_time,
                     particles=stage_particles,
-                    chatter_icons=(show_chatter and not is_kitty),
+                    chatter_icons=(show_chatter and not is_kitty and not buddy_feel),
                 )
             else:
                 grid_special_timer = max(0.0, grid_special_timer - dt)
                 for pa, pp in zip(panel_agents, panel_particles):
-                    pa.step(dt, rng, particles=pp, min_x=0.28, max_x=0.72)
+                    if not buddy_feel:
+                        pa.step(dt, rng, particles=pp, min_x=0.28, max_x=0.72)
                     pp.step(dt)
                 frame = render_grid_frame(
                     specs,
@@ -185,13 +248,21 @@ def run_stage(
                 )
 
             overlays: List[Overlay] = []
-            if show_chatter and current_mode == "stage" and is_kitty:
+            if buddy_feel:
+                overlays.extend(buddy_overlays(buddies, frame, shown, cols, rows))
+            elif show_chatter and current_mode == "stage" and is_kitty:
                 overlays.extend(chatter_overlays(agents, px_w, px_h, cols, rows))
             if show_help:
                 overlays.extend(
-                    _help_overlays(cols, rows, current_mode, current_scene, renderer, speed, specs, companion)
+                    _help_overlays(cols, rows, current_mode, current_scene, renderer, speed, specs, companion, current_feel)
                 )
             renderer.present(frame, overlays=overlays or None, cols=cols, rows=rows)
+
+            if loop_start >= next_save:
+                next_save = loop_start + SAVE_EVERY
+                if buddy_feel:
+                    buddies.still_here()
+                buddies.memory.save()
 
             elapsed = time.monotonic() - loop_start
             wait = max(0.0, frame_interval - elapsed)
@@ -210,15 +281,15 @@ def run_stage(
                     initial_mode=current_mode,
                     initial_scene=current_scene,
                     on_frame=lambda: companion.update([], [], 0.0),
+                    initial_feel=current_feel,
                 )
                 if picked is None:
                     return 0
                 specs = registry.resolve_selection(picked.selected_ids) or registry.all()[:1]
-                agents = CharacterAgent.create_group(specs, rng=rng)
-                stage_particles.clear()
-                panel_agents, panel_particles = _make_grid_state(specs, rng)
                 current_mode = picked.mode
                 current_scene = picked.scene_id
+                current_feel = picked.feel
+                recast()
                 last_tick = time.monotonic()
                 renderer.invalidate()
             elif key == "l":
@@ -227,6 +298,12 @@ def run_stage(
             elif key == "b":
                 idx = SCENE_ORDER.index(current_scene)
                 current_scene = SCENE_ORDER[(idx + 1) % len(SCENE_ORDER)]
+                if buddy_feel:
+                    buddies.scene_changed(current_scene)
+            elif key == "f":
+                current_feel = "lively" if buddy_feel else "buddy"
+                recast()
+                renderer.invalidate()
             elif key == "g":
                 # Live toggle between retro Kitty Pixel Graphics and Half-Block TrueColor.
                 if isinstance(renderer, KittyGraphicsRenderer):
@@ -240,6 +317,22 @@ def run_stage(
                 if isinstance(renderer, KittyGraphicsRenderer):
                     crt_enabled = not crt_enabled
                     renderer.crt_scanlines = crt_enabled
+            elif key == "r":
+                pool = registry.all()
+                specs = rng.sample(pool, k=rng.randint(1, min(4, len(pool))))
+                recast()
+                renderer.invalidate()
+            elif key in ("+", "="):
+                speed = min(2.5, round(speed + 0.25, 2))
+            elif key == "-":
+                speed = max(0.5, round(speed - 0.25, 2))
+            elif key == "w":
+                companion.toggle(agents + panel_agents)
+            elif key == "?":
+                show_help = not show_help
+                renderer.invalidate()
+            elif buddy_feel:
+                buddies.handle_key(key, shown)  # bursts and dances belong to the lively feel
             elif key == "SPACE":
                 for agent in agents:
                     agent.trigger_special(1.6, particles=stage_particles)
@@ -262,22 +355,5 @@ def run_stage(
                     agent.set_action(act, duration=2.4, rng=rng, particles=stage_particles)
                 for pa, pp in zip(panel_agents, panel_particles):
                     pa.set_action(act, duration=2.4, rng=rng, particles=pp)
-            elif key == "r":
-                pool = registry.all()
-                k = rng.randint(1, min(4, len(pool)))
-                specs = rng.sample(pool, k=k)
-                agents = CharacterAgent.create_group(specs, rng=rng)
-                stage_particles.clear()
-                panel_agents, panel_particles = _make_grid_state(specs, rng)
-                renderer.invalidate()
-            elif key in ("+", "="):
-                speed = min(2.5, round(speed + 0.25, 2))
-            elif key == "-":
-                speed = max(0.5, round(speed - 0.25, 2))
             elif key == "t":
                 show_chatter = not show_chatter
-            elif key == "w":
-                companion.toggle(agents + panel_agents)
-            elif key == "?":
-                show_help = not show_help
-                renderer.invalidate()

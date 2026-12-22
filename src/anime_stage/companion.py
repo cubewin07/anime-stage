@@ -210,6 +210,9 @@ class Companion:
         self._rng = rng or random.Random()
         self._clock = clock
         self._make_feed = feed
+        # Set by the buddy feel: other words for a line of LINES, and what to do about a reaction.
+        self.voice: Optional[Callable[[CharacterAgent, str], Optional[str]]] = None
+        self.on_reaction: Optional[Callable[[str], None]] = None
         self._feed: Any = None
         self._forget()
         self._priority = 0
@@ -445,6 +448,8 @@ class Companion:
                 self._last_run.clear()
             self._last_run[key] = reaction == "pass"
 
+        if self.on_reaction is not None:
+            self.on_reaction(reaction)
         self._priority, self._busy = priority, duration
         self._say(speaker, line, repo or "Your agent", max(3.0, duration))
         return True
@@ -471,6 +476,9 @@ class Companion:
 
     def _say(self, agent: CharacterAgent, line: str, repo: str, duration: float) -> None:
         lines = self.config.lines[line]
+        if self.voice is not None and lines == LINES[line]:  # your own lines come first
+            text = self.voice(agent, line)
+            lines = (text,) if text else lines
         if lines and not self._focus:
             agent.say(self._rng.choice(lines).replace("{repo}", repo), duration)
 

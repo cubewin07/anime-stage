@@ -14,13 +14,18 @@ import sys
 import termios
 import tty
 import zlib
-from typing import Optional, Sequence, Tuple
+from typing import Optional, Sequence, Tuple, Union
 
 import numpy as np
 from PIL import Image
 
 RGB = Tuple[int, int, int]
-Overlay = Tuple[int, int, str, RGB, Optional[RGB]]
+# (row, col, text, fg, bg[, attrs]). Without a bg, the picture stays visible behind the text.
+# attrs are SGR parameters such as "3" (italic) or "1;3" (bold italic).
+Overlay = Union[
+    Tuple[int, int, str, RGB, Optional[RGB]],
+    Tuple[int, int, str, RGB, Optional[RGB], str],
+]
 
 SYNC_BEGIN = "\x1b[?2026h"
 SYNC_END = "\x1b[?2026l"
@@ -32,6 +37,23 @@ RESET_ALL = "\x1b[0m"
 KITTY_DELETE_ALL = "\x1b_Ga=d,d=A,q=2\x1b\\"
 
 _KITTY_TERM_PROGRAMS = {"herdr", "ghostty", "kitty", "wezterm"}
+
+
+def _overlay_text(ov: Overlay, cols: int, default_bg: Optional[RGB]) -> str:
+    """Escape sequence that prints an overlay, clipped to the screen."""
+    row, col, text, fg, bg = ov[:5]
+    attrs = ov[5] if len(ov) > 5 else ""  # type: ignore[misc]
+    if col < 0:
+        col, text = 0, text[-col:]
+    text = text[: max(0, cols - col)]
+    if not text:
+        return ""
+    bg = default_bg if bg is None else bg
+    sgr = f"0;{attrs};" if attrs else "0;"
+    sgr += f"38;2;{fg[0]};{fg[1]};{fg[2]}"
+    if bg is not None:
+        sgr += f";48;2;{bg[0]};{bg[1]};{bg[2]}"
+    return f"\x1b[{row + 1};{col + 1}H\x1b[{sgr}m{text}{RESET_ALL}"
 
 
 def get_size() -> Tuple[int, int]:
@@ -168,6 +190,8 @@ def read_key(timeout: float = 0.0) -> Optional[str]:
     b = ch[0]
     if b == 3:
         return "CTRL_C"
+    if b == 9:
+        return "TAB"
     if b in (10, 13):
         return "ENTER"
     if b == 32:
@@ -330,21 +354,9 @@ class HalfBlockRenderer:
                 out.append("▀" * (c - run_start))
 
             if r in overlay_by_row:
-                for _, col, text, fg_rgb, bg_rgb in overlay_by_row[r]:
-                    if col >= frame_cols or not text:
-                        continue
-                    clipped = text[: max(0, frame_cols - col)]
-                    if not clipped:
-                        continue
-                    if bg_rgb is None:
-                        sample_col = max(0, min(frame_cols - 1, col))
-                        px = top_list[r][sample_col]
-                        bg_rgb = ((px >> 16) & 255, (px >> 8) & 255, px & 255)
-                    out.append(
-                        f"\x1b[{r + 1};{col + 1}H"
-                        f"\x1b[38;2;{fg_rgb[0]};{fg_rgb[1]};{fg_rgb[2]};"
-                        f"48;2;{bg_rgb[0]};{bg_rgb[1]};{bg_rgb[2]}m{clipped}"
-                    )
+                for ov in overlay_by_row[r]:
+                    px = top_list[r][max(0, min(frame_cols - 1, ov[1]))]
+                    out.append(_overlay_text(ov, frame_cols, ((px >> 16) & 255, (px >> 8) & 255, px & 255)))
 
         out.append(RESET_ALL)
         out.append(SYNC_END)
@@ -574,18 +586,7 @@ class KittyGraphicsRenderer:
         for r in sorted(stale_rows):
             out.append(f"\x1b[{r + 1};1H{RESET_ALL}\x1b[2K")
             if r in overlay_by_row:
-                for _, col, text, fg_rgb, bg_rgb in overlay_by_row[r]:
-                    if col >= cols or not text:
-                        continue
-                    clipped = text[: max(0, cols - col)]
-                    if not clipped:
-                        continue
-                    bg = bg_rgb if bg_rgb is not None else (24, 20, 44)
-                    out.append(
-                        f"\x1b[{r + 1};{col + 1}H"
-                        f"\x1b[38;2;{fg_rgb[0]};{fg_rgb[1]};{fg_rgb[2]};"
-                        f"48;2;{bg[0]};{bg[1]};{bg[2]}m{clipped}"
-                    )
+                out.extend(_overlay_text(ov, cols, None) for ov in overlay_by_row[r])
 
         out.append(RESET_ALL)
         out.append(SYNC_END)

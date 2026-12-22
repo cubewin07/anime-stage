@@ -1,0 +1,144 @@
+"""What buddies remember between runs: when you met, your last visit, pets and friendship."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import tempfile
+import time
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Callable, Dict, Optional, Set, Tuple
+
+from anime_stage.characters import get_config_dir
+
+DAY_S = 24 * 3600
+
+# Friendship grows with time spent together, not with holding a key: a day adds DAILY_CAP
+# at most, so the last level takes about two weeks.
+DAILY_CAP = 20
+NEW_DAY, PET, WIN = 5, 1, 2
+LEVELS: Tuple[Tuple[int, str], ...] = (
+    (0, "new friend"),
+    (15, "friend"),
+    (50, "good friend"),
+    (120, "best friend"),
+    (260, "inseparable"),
+)
+
+
+def level_of(friendship: int) -> int:
+    """0 (new friend) to 4 (inseparable)."""
+    return max(i for i, (need, _) in enumerate(LEVELS) if friendship >= need)
+
+
+@dataclass
+class BuddyRecord:
+    met: float
+    last_seen: float
+    pets: int = 0
+    friendship: int = 0
+    day: int = 0  # the last day together, as an ordinal
+    today: int = 0  # friendship gained on that day
+
+    @property
+    def level(self) -> int:
+        return level_of(self.friendship)
+
+
+def _parse(raw: object) -> Dict[str, BuddyRecord]:
+    records = {}
+    buddies = raw.get("buddies") if isinstance(raw, dict) else None
+    for cid, rec in (buddies if isinstance(buddies, dict) else {}).items():
+        try:
+            met, last_seen = float(rec["met"]), float(rec["last_seen"])
+            if not (math.isfinite(met) and math.isfinite(last_seen)):
+                continue
+            records[str(cid)] = BuddyRecord(
+                met=met, last_seen=last_seen,
+                **{k: max(0, int(rec.get(k, 0))) for k in ("pets", "friendship", "day", "today")},
+            )
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+            continue  # this one has just met you
+    return records
+
+
+@dataclass
+class BuddyMemory:
+    """A small JSON file. If it cannot be read or written, buddies have just met you."""
+
+    path: Path = field(default_factory=lambda: get_config_dir() / "buddies.json")
+    clock: Callable[[], float] = time.time
+    records: Dict[str, BuddyRecord] = field(default_factory=dict)
+    _changed: Set[str] = field(default_factory=set)
+
+    @classmethod
+    def load(cls, path: Optional[Path] = None, clock: Callable[[], float] = time.time) -> "BuddyMemory":
+        memory = cls(clock=clock) if path is None else cls(path=path, clock=clock)
+        memory.records = memory._read()
+        return memory
+
+    def _read(self) -> Dict[str, BuddyRecord]:
+        try:
+            return _parse(json.loads(self.path.read_text(encoding="utf-8")))
+        except (OSError, ValueError, RecursionError):
+            return {}
+
+    def knows(self, char_id: str) -> bool:
+        return char_id in self.records
+
+    def days_away(self, char_id: str) -> float:
+        rec = self.records.get(char_id)
+        return 0.0 if rec is None else max(0.0, (self.clock() - rec.last_seen) / DAY_S)
+
+    def meet(self, char_id: str) -> BuddyRecord:
+        """Note that this buddy is on screen now. Creates it on the first meeting."""
+        now = self.clock()
+        rec = self.records.setdefault(char_id, BuddyRecord(met=now, last_seen=now))
+        rec.last_seen = now
+        self._changed.add(char_id)
+        day = datetime.fromtimestamp(now).toordinal()
+        if rec.day != day:
+            rec.day, rec.today = day, 0
+            self._grow(rec, NEW_DAY)
+        return rec
+
+    @staticmethod
+    def _grow(rec: BuddyRecord, points: int) -> None:
+        points = max(0, min(points, DAILY_CAP - rec.today))
+        rec.today += points
+        rec.friendship += points
+
+    def pet(self, char_id: str) -> BuddyRecord:
+        rec = self.meet(char_id)
+        rec.pets += 1
+        self._grow(rec, PET)
+        return rec
+
+    def win(self, char_id: str) -> BuddyRecord:
+        """You had a success together, such as passing tests."""
+        rec = self.meet(char_id)
+        self._grow(rec, WIN)
+        return rec
+
+    def save(self) -> bool:
+        if not self._changed:
+            return True
+        # Another anime-stage may have saved in the meantime. Replace only what changed here.
+        records = {**self._read(), **{cid: self.records[cid] for cid in self._changed}}
+        payload = {"version": 1, "buddies": {cid: asdict(rec) for cid, rec in sorted(records.items())}}
+        tmp = None
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".buddies-", suffix=".json")
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, indent=2)
+            os.replace(tmp, self.path)
+        except OSError:
+            if tmp is not None and os.path.exists(tmp):
+                os.unlink(tmp)
+            return False
+        self._changed.clear()
+        return True

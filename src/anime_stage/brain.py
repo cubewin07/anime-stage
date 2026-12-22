@@ -219,6 +219,16 @@ class Brain:
 
     # ------------------------------------------------------------ needs & mood
     def tick(self, dt: float, action: str) -> None:
+        self._drift(dt, action)
+        self.settle(dt)
+
+    def settle(self, dt: float) -> None:
+        """Let moods from events fade, without needs that build up."""
+        self.chatter_cooldown = max(0.0, self.chatter_cooldown - dt)
+        self.nudges = {m: v - MOOD_FADE * dt for m, v in self.nudges.items() if v > MOOD_FADE * dt}
+        self.update_mood()
+
+    def _drift(self, dt: float, action: str) -> None:
         tr = self.traits
         eff = _ACTION_EFFECTS.get(action, _ACTION_EFFECTS["idle"])
         n = self.needs
@@ -228,9 +238,6 @@ class Brain:
         n.fun += eff[2] * dt * (0.5 + tr.playfulness if eff[2] > 0 else 1.0)
         n.show += eff[3] * dt * (0.4 + 0.6 * (1.0 - tr.shyness) if eff[3] > 0 else 1.0)
         n.clamp()
-        self.chatter_cooldown = max(0.0, self.chatter_cooldown - dt)
-        self.nudges = {m: v - MOOD_FADE * dt for m, v in self.nudges.items() if v > MOOD_FADE * dt}
-        self.update_mood()
 
     def nudge(self, mood: str, strength: float = 1.0) -> None:
         """Push towards a mood. At strength 1 it lasts for roughly half a minute."""

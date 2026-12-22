@@ -13,7 +13,8 @@ Launch it in an unused terminal pane, pick one or multiple retro pixel-art anime
 - **Procedural Cel-Shaded Characters:** Every character is drawn from smooth signed-distance shapes posed on a continuous skeleton, then resolved into crisp pixel art at exactly the size the terminal needs — no sprite sheets and no rescaling, so every character shares one pixel grid at any pane size. Hue-shifted material ramps, form shading and cast shadows that follow the scene's key light, coloured selective outlines, rim light, emissive glows, a ¾ view with anime eyes and expressions, and eased keyframe motion played on twos with breathing, blinking, weight shifts and trailing hair, tails, sleeves and scarves.
 - **Retro Kitty Pixel Grid + TrueColor Half-Block Fallback:** Automatically uses **Kitty Graphics Protocol** in **Herdr**, **Ghostty**, **Kitty**, and **WezTerm** (`--renderer auto`), rendering on a `320px` virtual pixel canvas with dynamic integer upscaling from the terminal's pixel size and zlib raw RGB transport (plus optional CRT scanlines via `c` / `--scanlines`), or falls back to 24-bit Unicode half-blocks (`▀`), where characters are redrawn natively for the coarser grid with simplified faces instead of being shrunk (`g` to toggle live).
 - **Interactive Multi-Select Picker:** Browse all 12 built-in and custom characters with scrolling, view personality traits and quirks, toggle as many as you want with `Space`, and watch a **live animated preview** cycling through quirks, signatures, and emotes before launching.
-- **Personality AI, Relationships & Chatter:** Each character has traits (`energy`, `sociability`, `playfulness`, `focus`, `shyness`), drifting needs, moods, pair-specific interactions (spars, tea time, concerts, chases, and more), and speech-bubble chatter (`t` to toggle), alongside jump/dash physics, afterimages, and world-space VFX across 10 actions.
+- **Buddies:** By default the characters are calm companions in the spirit of Claude Code's `/buddy`: they hatch from an egg, rest beside your work, say something now and then, like being petted, and remember you. See [Buddies](#buddies).
+- **Personality AI, Relationships & Chatter:** In the lively feel (`f` or `--feel lively`), the characters roam the stage. Each has traits (`energy`, `sociability`, `playfulness`, `focus`, `shyness`), drifting needs, moods, pair-specific interactions (spars, tea time, concerts, chases, and more), and speech-bubble chatter (`t` to toggle), alongside jump/dash physics, afterimages, and world-space VFX across 10 actions.
 - **Work Companion:** With [Pulse](https://github.com/cubewin07/pulse) running, the characters react to your tests, builds, git activity and coding agents, sleep while you are away, and remind you to take a break (`w` to toggle). See [Work companion](#work-companion).
 - **Two Full-Screen Layout Modes:**
   - **Stage Mode:** All selected characters share one animated pixel backdrop with subtle pixel contact shadows, afterimages, speech bubbles, and world VFX; rain, petals, and foreground framing draw in front of the characters.
@@ -70,6 +71,9 @@ anime-stage --all --mode grid
 # Launch 3 random characters
 anime-stage --random 3
 
+# Roaming, chatting, sparring characters instead of calm buddies
+anime-stage --all --feel lively
+
 # List all available built-in & custom characters
 anime-stage --list
 ```
@@ -90,6 +94,25 @@ anime-import --remove frieren
 
 Custom characters are stored in `~/.config/anime-stage/custom/` (overridable via `ANIME_STAGE_CONFIG_DIR`).
 
+## Buddies
+
+![Sakura being petted, with the card and a speech bubble](docs/buddy.png)
+
+| Key | What it does |
+| --- | --- |
+| `Space` / `h` | Pet the buddy in focus |
+| `t` | Talk to it |
+| `Tab`, `←` / `→` | Put another buddy in focus |
+| `i` | Show its card: rarity, personality, stats and your friendship |
+| `m` | Mute speech |
+| `f` | Switch to the lively feel and back |
+
+- **They are yours.** Rarity (common to legendary), stats and a 1% chance of being shiny are rolled from your username, so they never change.
+- **They hatch** the first time you meet them (`--no-hatch` to skip the egg).
+- **They remember you.** Friendship grows a little on every day you spend together, with pets, and with passing tests, commits and pushes, from *new friend* to *inseparable*. It takes days, not a held key. From *best friend* on they say more personal things. All of this is stored in `~/.config/anime-stage/buddies.json`.
+- **They follow your work** through Pulse, as described below, and comment in their own words. Lines that you set in `companion.toml` come first.
+- **Without Pulse**, they follow your newest local Claude Code session instead: edits, test runs, errors, commits. Call one by name in a prompt ("Mochi, look at this") and it answers; that works with Pulse, too. anime-stage only reads the transcript on your computer. It never shows its text, stores it or sends it anywhere. `--no-watch` turns this off, and so does turning off the work companion.
+
 ## Work companion
 
 The characters react to what happens on your Mac, as reported by [Pulse](https://github.com/cubewin07/pulse), a local event bus. Install Pulse and its hooks for zsh, git and Claude Code; anime-stage needs no setup and connects by itself. Without Pulse, the stage runs as usual.
@@ -100,8 +123,8 @@ The characters react to what happens on your Mac, as reported by [Pulse](https:/
 | Tests, a build or CI fail | Everyone slumps and stays grumpy for a while |
 | A command of 2 s or more ends | One character waves, or slumps if it failed |
 | `git commit`, `git push` | The two closest characters high-five |
-| A coding agent finishes | One character waves and names the repository (text needs the Kitty renderer; half-block mode shows an icon) |
-| **A coding agent waits for you** | One character walks to the front and waves until you answer |
+| A coding agent finishes | One character waves and names the repository (in the lively feel, half-block mode shows an icon instead of text) |
+| **A coding agent waits for you** | One character comes to the front and waves until you answer |
 | You are away from the Mac | Everyone sleeps |
 | 90 minutes without a 5-minute break | Everyone stretches: "Break time?" |
 | `pulse focus start 50m` | No reactions or bubbles until the session ends |
@@ -132,6 +155,7 @@ anime-stage only listens. Pulse reports the name of a tool or repository, never 
 | `Space` | Toggle character selection |
 | `a` / `c` | Select all / Clear selection |
 | `m` | Toggle Stage / Grid layout mode |
+| `f` | Toggle buddy / lively feel |
 | `b` | Cycle backdrop scene |
 | `Enter` | Launch full-screen stage |
 | `q` / `Esc` | Quit |
@@ -140,19 +164,25 @@ anime-stage only listens. Pulse reports the name of a tool or repository, never 
 | Key | Action |
 | --- | --- |
 | `p` | Re-open character picker |
+| `f` | Toggle buddy / lively feel |
 | `l` | Toggle Stage vs. Grid layout |
 | `b` | Cycle animated backdrop |
-| `Space` | Trigger ultimate special burst |
-| `d` | Group dance party |
-| `n` | Trigger next dynamic action for everyone |
 | `g` | Toggle Retro Kitty Pixel vs. Half-Block renderer |
 | `c` | Toggle retro CRT scanlines (Kitty mode) |
 | `r` | Randomize active characters |
-| `t` | Toggle character speech-bubble chatter |
 | `w` | Toggle the work companion |
 | `+` / `-` | Adjust animation speed |
 | `?` | Toggle corner keybind overlay |
 | `q` / `Esc` / `Ctrl-C` | Exit and restore terminal |
+
+The keys for buddies are [above](#buddies). In the lively feel:
+
+| Key | Action |
+| --- | --- |
+| `Space` | Trigger ultimate special burst |
+| `d` | Group dance party |
+| `n` | Trigger next dynamic action for everyone |
+| `t` | Toggle character speech-bubble chatter |
 
 ## Development
 

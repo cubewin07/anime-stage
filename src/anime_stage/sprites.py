@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import zlib
+from functools import lru_cache
 from typing import Optional, Tuple
 
 import numpy as np
@@ -42,6 +43,7 @@ def render_builtin_sprite(
     light: Light = NEUTRAL_LIGHT,
     air: Optional[float] = None,
     landed: bool = False,
+    pose_t: Optional[float] = None,
 ) -> np.ndarray:
     """Finished RGBA sprite for a built-in character, drawn natively `target_h` pixels tall.
 
@@ -71,6 +73,7 @@ def render_builtin_sprite(
     state = RenderState(
         action=resolved,
         t=t,
+        pose_t=pose_t,
         progress=progress,
         expression=expression,
         sway=sway if facing >= 0 else -sway,
@@ -98,6 +101,19 @@ def render_native_sprite(
         char_id, size, t, action=action, action_progress=action_progress, expression=expression,
         sway=sway, light=light,
     )
+
+
+@lru_cache(maxsize=64)
+def resting_bounds(char_id: str) -> Tuple[float, float, float]:
+    """(left, right, top) of the idle figure as fractions of the sprite, facing right.
+
+    Whatever is attached to a character (bubble, name) uses this, so it does not hop
+    around while the character moves.
+    """
+    alpha = np.any([render_native_sprite(char_id, t)[:, :, 3] > 0 for t in (0.0, 0.8, 1.6, 2.4)], axis=0)
+    h, w = alpha.shape
+    xs, ys = np.flatnonzero(alpha.any(axis=0)), np.flatnonzero(alpha.any(axis=1))
+    return xs[0] / w, (xs[-1] + 1) / w, ys[0] / h
 
 
 def scale_rgba_to_height(

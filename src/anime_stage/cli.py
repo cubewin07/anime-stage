@@ -8,10 +8,14 @@ import sys
 import time
 from typing import List, Optional
 
-from anime_stage.app import run_stage
+from anime_stage.app import FEELS, run_stage
+from anime_stage.buddy import BuddySession
+from anime_stage.buddy_ui import buddy_overlays
 from anime_stage.characters import CharacterAgent, CharacterRegistry, update_agent_interactions
+from anime_stage.claude_watch import ClaudeSessionWatcher
 from anime_stage.companion import Companion, ConfigError, load_config
 from anime_stage.layouts import render_grid_frame, render_stage_frame
+from anime_stage.memory import BuddyMemory
 from anime_stage.particles import ParticleSystem
 from anime_stage.scenes import SCENE_ORDER
 from anime_stage.terminal import HalfBlockRenderer, KittyGraphicsRenderer
@@ -67,6 +71,22 @@ def run_smoke_test(registry: CharacterRegistry) -> int:
         avg_ms = (time.perf_counter() - t0) * 1000.0 / 10.0
         timings.append((f"kitty-{mode}", avg_ms))
         print(f"[smoke] kitty {kx_w}x{kx_h} {mode:5s}: {avg_ms:5.2f} ms/frame")
+
+    # Buddies: a calm cast with speech bubble, names and card on top.
+    session = BuddySession(BuddyMemory(), hatch=False, rng=rng)  # never saved
+    buddies = CharacterAgent.create_group(specs[:4], rng=rng, calm=True)
+    session.cast(specs[:4], 0)
+    session.show_card = True
+    kitty_renderer.invalidate()
+    t0 = time.perf_counter()
+    for i in range(10):
+        session.update(buddies, [particles] * 4, 3.0 + i * 0.05, "sakura")
+        frame = render_stage_frame(buddies, "sakura", kx_w, kx_h, i * 0.05, particles=particles)
+        overlays = buddy_overlays(session, frame, buddies, k_cols, k_rows)
+        assert overlays and kitty_renderer.render_to_ansi(frame, overlays=overlays, cols=k_cols, rows=k_rows)
+    avg_ms = (time.perf_counter() - t0) * 1000.0 / 10.0
+    timings.append(("kitty-buddy", avg_ms))
+    print(f"[smoke] kitty {kx_w}x{kx_h} buddy: {avg_ms:5.2f} ms/frame")
 
     avg_80x24 = max(ms for lbl, ms in timings if lbl.startswith("80x24"))
     avg_kitty = max(ms for lbl, ms in timings if lbl.startswith("kitty-"))
@@ -127,6 +147,23 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=24,
         help="Target animation FPS (default: 24)",
+    )
+    parser.add_argument(
+        "--feel",
+        choices=FEELS,
+        default="buddy",
+        help="'buddy': calm companions that rest, talk and remember you. "
+        "'lively': characters that roam, meet and show off (default: buddy)",
+    )
+    parser.add_argument(
+        "--no-watch",
+        action="store_true",
+        help="Do not read your local Claude Code transcript (buddies then react to Pulse only)",
+    )
+    parser.add_argument(
+        "--no-hatch",
+        action="store_true",
+        help="Skip the egg when you meet a buddy for the first time",
     )
     parser.add_argument(
         "--companion",
@@ -203,6 +240,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         renderer_mode=args.renderer,
         scanlines=args.scanlines,
         companion=Companion(config, enabled=enabled),
+        feel=args.feel,
+        buddies=BuddySession(
+            BuddyMemory.load(),
+            watcher=None if args.no_watch else ClaudeSessionWatcher(),
+            hatch=not args.no_hatch,
+        ),
     )
 
 

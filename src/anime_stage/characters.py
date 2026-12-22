@@ -154,6 +154,7 @@ class CharacterSpec:
         light: Optional[Light] = None,
         air: Optional[float] = None,
         landed: bool = False,
+        pose_t: Optional[float] = None,
     ) -> np.ndarray:
         """Render character as an RGBA sprite `target_h` pixels tall."""
         if self.kind == "builtin":
@@ -173,6 +174,7 @@ class CharacterSpec:
                 light=light or NEUTRAL_LIGHT,
                 air=air,
                 landed=landed,
+                pose_t=pose_t,
             )
         frame = self.sample_custom_frame(t)
         return scale_rgba_to_height(
@@ -247,6 +249,9 @@ class CharacterRegistry:
         return out
 
 
+CALM_TICK = 0.5  # seconds between the poses of a resting buddy
+
+
 @dataclass
 class CharacterAgent:
     """Live animated state, physics, and multi-action AI for a character."""
@@ -283,6 +288,13 @@ class CharacterAgent:
     standing_action: Optional[str] = None  # repeated instead of choosing an action (companion mode)
     muted: bool = False  # no idle chatter
     home_depth: Optional[float] = None  # where to return after standing at the front
+    # Buddy feel: stays in place, mostly rests, and moves on a slow tick.
+    calm: bool = False
+    awake: bool = False  # talking or being petted: moves smoothly for the moment
+    egg: Optional[float] = None  # hatching progress 0..1 while still in the egg
+    # Where the character and its panel are on the canvas (x0, y0, x1, y1), set when drawn.
+    sprite_box: Optional[Tuple[int, int, int, int]] = None
+    region_box: Optional[Tuple[int, int, int, int]] = None
 
     def __post_init__(self) -> None:
         if self.brain is None:
@@ -314,6 +326,12 @@ class CharacterAgent:
         """True once a jump has touched down again but the action is still playing out."""
         return self.action == "jump" and self.y_offset <= 0.004 and self.action_time > 0.25
 
+    def pose_time(self, t: float) -> Optional[float]:
+        """Time for looping motions: a calm character at rest changes its pose twice a second."""
+        if self.calm and not self.awake and self.action == "idle":
+            return math.floor(t / CALM_TICK) * CALM_TICK
+        return None
+
     def say(self, text: str, duration: float = 2.2) -> None:
         self.chatter = text
         self.chatter_timer = duration
@@ -324,10 +342,25 @@ class CharacterAgent:
         specs: List[CharacterSpec],
         rng: Optional[random.Random] = None,
         confined: bool = False,
+        calm: bool = False,
     ) -> List["CharacterAgent"]:
-        """Spawn evenly spread agents with varied initial actions & staggered phases."""
+        """Spawn evenly spread agents with varied initial actions & staggered phases.
+
+        Calm agents are buddies: they face the middle, rest, and stay where they are.
+        """
         rng = rng or random.Random(42)
         n = max(1, len(specs))
+        if calm:
+            buddies = []
+            for idx, spec in enumerate(specs):
+                x = 0.5 if confined else max(0.10, min(0.90, (idx + 0.5) / n))
+                buddy = cls(
+                    spec=spec, x=x, depth=0.5 if confined else 0.35 + (idx % 3) * 0.25,
+                    facing=1 if x < 0.5 else -1, phase=idx * 0.85, calm=True,
+                )
+                buddy.set_action("idle", duration=rng.uniform(4.0, 12.0), rng=rng)
+                buddies.append(buddy)
+            return buddies
         span = min(0.84, 0.28 * (n - 1))
         starter_actions = ("signature", "dance", "walk", "jump", "wave", "idle")
         agents: List[CharacterAgent] = []
@@ -433,6 +466,8 @@ class CharacterAgent:
         else:
             # idle, wave, sleep
             self.vx = 0.0
+        if self.calm:
+            self.vx = 0.0
 
     def trigger_special(
         self, duration: float = 1.6, particles: Optional[ParticleSystem] = None
@@ -444,6 +479,12 @@ class CharacterAgent:
         assert self.brain is not None
         if self.standing_action is not None:
             return self.standing_action, 3.0
+        if self.calm:
+            if self.brain.mood == "sleepy" and self.action != "sleep" and rng.random() < 0.4:
+                return "sleep", rng.uniform(10.0, 25.0)
+            if self.action == "idle" and rng.random() < 0.6:
+                return "quirk", rng.uniform(1.8, 3.0)
+            return "idle", rng.uniform(5.0, 14.0)
         return self.brain.choose(self, self.others, rng)
 
     def step(
@@ -468,8 +509,13 @@ class CharacterAgent:
         if self.chatter_timer <= 0.0:
             self.chatter = None
         if self.brain is not None:
-            self.brain.tick(dt, self.action)
-            if self.chatter is None and self.action not in ("sleep",) and not self.muted:
+            if self.calm:
+                self.brain.settle(dt)
+            else:
+                self.brain.tick(dt, self.action)
+            if self.calm:
+                pass  # what buddies say is up to the BuddySession
+            elif self.chatter is None and self.action not in ("sleep",) and not self.muted:
                 line = self.brain.maybe_chatter(rng)
                 if line:
                     self.say(line)
