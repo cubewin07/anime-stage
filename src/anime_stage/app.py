@@ -299,7 +299,7 @@ def run_stage(
                 idx = SCENE_ORDER.index(current_scene)
                 current_scene = SCENE_ORDER[(idx + 1) % len(SCENE_ORDER)]
                 if buddy_feel:
-                    buddies.scene_changed(current_scene)
+                    buddies.scene_changed(current_scene, shown)
             elif key == "f":
                 current_feel = "lively" if buddy_feel else "buddy"
                 recast()

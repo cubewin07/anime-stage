@@ -326,6 +326,29 @@ def test_petting_shows_hearts_and_wakes_a_sleeper(tmp_path: Path) -> None:
     assert "♥" not in "".join(o[2] for o in stage.draw(110, 32)[1])
 
 
+def test_nobody_talks_in_their_sleep(tmp_path: Path) -> None:
+    stage = Stage(tmp_path, "witch", "slime")
+    stage.run(20)
+
+    def sleep() -> None:
+        for agent in stage.agents:
+            agent.set_action("sleep", duration=900.0, rng=stage.rng)
+
+    sleep()
+    for _ in range(12):
+        stage.watcher.events = [SessionEvent("error")]
+        assert stage.run(20) == []
+        stage.session.scene_changed("beach", stage.agents)
+        assert not stage.speaking
+    stage.session.handle_key("t", stage.agents)
+    assert stage.agents[0].action == "idle" and stage.speaking
+    stage.run(20)
+    sleep()
+    stage.watcher.events = [SessionEvent("prompt", "mochi!")]
+    stage.run(1.2)
+    assert [a.action for a in stage.agents] == ["sleep", "idle"]
+
+
 def test_friendship_takes_days_not_a_held_key(tmp_path: Path) -> None:
     now = [NOON]
     memory = BuddyMemory(path=tmp_path / "b.json", clock=lambda: now[0])

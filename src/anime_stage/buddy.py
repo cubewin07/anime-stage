@@ -319,18 +319,22 @@ class BuddySession:
         if not self._may_speak() or any(m.hatching for m in self.minds):
             return
         for event in events:
-            for mind in self.minds:
+            for agent, mind in zip(agents, self.minds):
                 if event.kind == "prompt" and mentions(event.text, mind.profile.nickname):
+                    self._wake(agent)
                     self._session_at = self.tick + self.SESSION_GAP
                     self._speak(mind, "called")
                     return
         if self.tick < self._session_at or any(m.speaking(self.tick) for m in self.minds):
             return
+        awake = [i for i, a in enumerate(agents) if a.action != "sleep"]
+        if not awake:
+            return
         for kind, chance, face in _SESSION:
             if kind in kinds:
                 self._session_at = self.tick + self.SESSION_GAP
                 if self._rng.random() < chance:
-                    i = self.focus if self._rng.random() < 0.5 else self._rng.randrange(len(self.minds))
+                    i = self.focus if self.focus in awake and self._rng.random() < 0.5 else self._rng.choice(awake)
                     self._speak(self.minds[i], kind, cheerful=kind != "error")
                     if face:
                         agents[i].face_override, agents[i].face_timer = face, 4.0
@@ -392,6 +396,7 @@ class BuddySession:
                 self.notify("speech is muted · m to unmute")
             elif not self.minds[self.focus].hatching:
                 self._greet_at = None
+                self._wake(agents[self.focus])
                 self._speak(self.minds[self.focus], "poke")
         elif key in ("TAB", "RIGHT", "LEFT"):
             self.focus = (self.focus + (-1 if key == "LEFT" else 1)) % len(self.minds)
@@ -406,20 +411,25 @@ class BuddySession:
             return False
         return True
 
+    def _wake(self, agent: CharacterAgent) -> None:
+        if agent.action == "sleep" and agent.standing_action is None:  # not while you are away
+            agent.set_action("idle", duration=5.0, rng=self._rng)
+
     def pet(self, agents: Sequence[CharacterAgent]) -> None:
         mind, agent = self.minds[self.focus], agents[self.focus]
         if mind.hatching:
             return
         mind.pet_at = self.tick
         agent.squash_x, agent.squash_y = 1.12, 0.86  # springs back by itself
-        if agent.action == "sleep" and agent.standing_action is None:
-            agent.set_action("idle", duration=5.0, rng=self._rng)
+        self._wake(agent)
         closer = self._grow(mind, lambda: self.memory.pet(self._ids[self.focus]))
         if closer or self._rng.random() < 0.5:
             self._greet_at = None
             self._speak(mind, "level_up" if closer else "pet")
 
-    def scene_changed(self, scene_id: str) -> None:
+    def scene_changed(self, scene_id: str, agents: Sequence[CharacterAgent]) -> None:
         self._scene = scene_id
+        if agents[self.focus].action == "sleep":
+            return
         if self._rng.random() < 0.6 and not any(m.hatching for m in self.minds):
             self._speak(self.minds[self.focus], "scene")
