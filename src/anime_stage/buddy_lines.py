@@ -175,7 +175,7 @@ SOULS: Dict[str, Soul] = {
             "*practises her wave*", "this next song is about semicolons.", "did you drink water? idols check.",
             "*hums the chorus*", "the crowd is small but very talented.", "rehearsal's at five. bring glowsticks.",
         ),
-        "pet": ("*sparkles*", "kyaa! fan service!", "careful with the buns!"),
+        "pet": ("*sparkles*", "kyaa! fan service!", "careful with the ribbons!"),
         "poke": ("an autograph? of course!", "*mic check* yes?"),
         "pass": ("encore! ENCORE!",),
         "fail": ("the show must go on!",),

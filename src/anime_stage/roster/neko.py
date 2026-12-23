@@ -5,76 +5,112 @@ from __future__ import annotations
 import math
 
 from anime_stage.engine import motion as mo
-from anime_stage.engine.figure import G_EXTRA, G_HAT, G_PROP, G_TORSO, Humanoid, Rig
+from anime_stage.engine.figure import G_ARM_F, G_ARM_N, G_EXTRA, G_HAT, G_PROP, G_TORSO, Humanoid, Rig
 from anime_stage.engine.pose import REST, Pose, wave
-from anime_stage.engine.raster import Canvas
-from anime_stage.roster import M, CharacterDef, Traits, register
+from anime_stage.engine.raster import Canvas, spline
+from anime_stage.roster import M, CharacterDef, Traits, ramp, register, soft
 
 
 class Neko(Humanoid):
     lower = "skirt"
-    skirt_len = 11.0
-    skirt_flare = 11.0
-    stocking_cover = 0.55
+    skirt_len = 9.0
+    skirt_flare = 10.0
+    stocking_cover = 0.62
     stocking_band = "neon"
-    eye_slant = 0.35
+    eye_slant = 0.45
     default_expression = "smug"
+    arm_r = (2.9, 2.8, 2.7)  # an oversized hoodie
+    fringe_line = (
+        (-21.0, 3.5), (-19.0, -7.5), (-14.5, 7.0), (-9.5, 0.5), (-4.0, 10.0), (0.5, -1.0),
+        (4.5, 9.0), (6.5, 2.0), (12.0, 8.0), (18.5, -7.0), (21.0, 3.5),
+    )
 
     def leg_materials(self, far: bool):
         return ("skin", "legwear", "shoe")
 
     def hair_back(self, cv: Canvas, rig: Rig) -> None:
-        self.back_hair_short(cv, rig, drop=5.0)
-        self.twin_tails(cv, rig, length=33.0, width=5.2, y=10.0, out=0.42, curl=3.5, tie="neon")
+        h = rig.head
+        cv.fade(self.m("hair"), h.oy - 10.0, h.oy - 38.0)
+        self.bob(cv, rig, drop=15.0, width=21.5, tips=5)
+        for side in (-1, 1):
+            a = h.pt(side * 20.0 - rig.turn * 1.5, 11.0)
+            self.tress(cv, rig, a, 50.0 if side < 0 else 47.0, 12.5, angle=side * 0.30, curl=side * 6.0,
+                       shade=2, flip=side, wave=1.4, root=0.42)
 
     def hair_front(self, cv: Canvas, rig: Rig) -> None:
-        self.hair_cap(cv, rig)
-        self.bangs(cv, rig)
-        self.side_locks(cv, rig, length=13.0, width=3.0)
-        self.hair_shine(cv, rig)
+        self.fringe(cv, rig, part=-1.0)
+        self.side_locks(cv, rig, length=22.0, width=4.4, inset=0.6)
+
+    def lower_garment(self, cv: Canvas, rig: Rig) -> None:
+        self.skirt(cv, rig, self.skirt_len, self.skirt_flare, pleats=7, waist_v=5.6, trim="neon", trim_w=0.7)
 
     def outfit(self, cv: Canvas, rig: Rig) -> None:
         t = rig.torso
-        neon = self.m("neon")
-        # Zipper line, hem band and a little hood behind the neck.
-        cv.stroke([t.pt(0.8 * rig.far, 24.0), t.pt(0.5 * rig.far, 8.5)], neon, 2, width=0.9, only_grp=G_TORSO)
-        self.band(cv, rig, 7.2, 8.8, "neon", 2, grps=(G_TORSO,))
-        cv.ellipse(rig.neck[0] - 1.0, rig.neck[1] + 0.6, 7.6, 3.0, self.m("top"), 1, grp=G_EXTRA, form=1.0,
-                   bevel=2.0)
+        f = rig.far
+        # Cropped hoodie: a ribbed hem, a neon zip and drawstrings.
+        self.band(cv, rig, 5.0, 7.0, "gear", 2, grps=(G_TORSO,))
+        cv.stroke([t.pt(0.5 * f, 19.0), t.pt(0.5 * f, 7.0)], self.m("neon"), 2, width=0.7, only_grp=G_TORSO)
+        for side in (-1, 1):
+            cv.stroke([t.pt(side * 2.2 * f + 0.5, 17.0), t.pt(side * 2.5 * f + 0.5, 12.2)], self.m("shoe"), 2, width=0.5,
+                      only_grp=G_TORSO)
+
+    def collar(self, cv: Canvas, rig: Rig) -> None:
+        n = rig.neck
+        hood = self.m("top")
+        pts = spline([(n[0] - 8.6, n[1] - 1.4), (n[0] - 8.0, n[1] + 2.4), (n[0], n[1] + 3.6), (n[0] + 7.6, n[1] + 2.4),
+                      (n[0] + 8.0, n[1] - 1.6), (n[0] + 3.4, n[1] - 3.6), (n[0] + 0.4, n[1] - 5.2), (n[0] - 3.6, n[1] - 3.6)],
+                     closed=True, n=4)
+        cv.shape(pts, hood, 2, grp=G_EXTRA, form=1.0, bevel=2.4, cast=1.0)
+        cv.shape(spline([(n[0] - 4.6, n[1] + 1.0), (n[0], n[1] + 2.0), (n[0] + 4.4, n[1] + 1.0), (n[0] + 0.4, n[1] - 3.0)],
+                        closed=True, n=4), self.m("skin"), 1, only=hood)
 
     def arm_detail(self, cv, rig, far, sh, el, hand, base) -> None:
-        cuff = (hand[0] + (el[0] - hand[0]) * 0.22, hand[1] + (el[1] - hand[1]) * 0.22)
-        cv.capsule(cuff, hand, self.arm_r[2] + 0.5, self.arm_r[2] + 0.5, self.m("neon"), base,
-                   only=self.m("sleeve"))
+        g = G_ARM_F if far else G_ARM_N
+        for k, w, mat in ((0.16, 0.9, "gear"), (0.52, 0.6, "neon")):
+            c = (hand[0] + (el[0] - hand[0]) * k, hand[1] + (el[1] - hand[1]) * k)
+            dx, dy = el[0] - hand[0], el[1] - hand[1]
+            n = math.hypot(dx, dy) or 1.0
+            cv.stroke([(c[0] - dy / n * 4, c[1] + dx / n * 4), (c[0] + dy / n * 4, c[1] - dx / n * 4)], self.m(mat), 2,
+                      width=w * 2.0, only=self.m("sleeve"), only_grp=g)
 
     def headwear(self, cv: Canvas, rig: Rig) -> None:
         h = rig.head
         R = self.head_r
         dark, neon = self.m("gear"), self.m("neon")
-        # Headband arc over the crown.
-        pts = [h.pt(math.cos(a) * (R + 1.6) - rig.turn, 2.4 + math.sin(a) * (R + 1.4))
-               for a in [math.radians(d) for d in range(20, 161, 20)]]
-        cv.stroke(pts, dark, 2, width=2.2, grp=G_HAT)
-        self.animal_ears(cv, rig, "gear", "neon", height=9.5, width=9.0, spread=11.0,
-                         twitch=rig.pose.ch("ear"))
+        cx = rig.fx * 0.25
+        # Headphones with a pair of lit cat ears on the band.
+        pts = [h.pt(cx + math.cos(a) * (R + 1.0), 1.6 + math.sin(a) * (R + 2.6))
+               for a in [math.radians(d) for d in range(14, 167, 8)]]
+        cv.stroke(pts, dark, 2, width=2.6, grp=G_HAT, form=1.0, bevel=1.0, cast=1.0)
+        self.animal_ears(cv, rig, "gear", "neon", height=11.0, width=11.0, spread=12.5, twitch=rig.pose.ch("ear"))
         for side in (-1, 1):
-            k = 1.0 if side < 0 else rig.far
-            c = h.pt(side * (R + 0.6) * k - rig.turn * 1.2, 0.5)
-            cv.ellipse(c[0], c[1], 3.6 * k + 0.4, 5.0, dark, 2, rot=h.rot, grp=G_HAT, form=1.0, bevel=2.0, cast=1.0)
-            cv.ellipse(c[0], c[1], 1.5 * k, 2.6, neon, 3, rot=h.rot)
+            k = 1.0 if side < 0 else 1.0 - 0.35 * rig.turn
+            c = h.pt(cx + side * (R + 0.8), -0.5)
+            cv.ellipse(c[0], c[1], 4.6 * k, 6.4, dark, 2, rot=h.rot, grp=G_HAT, form=1.0, bevel=2.0, cast=1.0)
+            cv.ellipse(c[0], c[1], 2.7 * k, 4.1, neon, 2, rot=h.rot)
+            cv.ellipse(c[0], c[1], 1.6 * k, 2.8, dark, 3, rot=h.rot)
+        self.pin(cv, h.pt(13.5 + rig.fx * 0.6, 10.0))
+
+    def pin(self, cv: Canvas, c) -> None:
+        """Crossed hair clips."""
+        for a in (0.6, -0.5):
+            dx, dy = math.cos(a) * 2.8, math.sin(a) * 2.8
+            cv.stroke([(c[0] - dx, c[1] - dy), (c[0] + dx, c[1] + dy)], self.m("clip"), 2, width=1.1, grp=G_HAT)
 
     def front(self, cv: Canvas, rig: Rig) -> None:
         deck = rig.pose.ch("deck")
         if deck <= 0.0:
             return
         holo, neon = self.m("holo"), self.m("neon")
-        cx = rig.hip[0] + 9.0
-        cy = rig.chest[1] - 9.5
-        cv.poly([(cx - 13, cy), (cx + 14, cy + 1.5), (cx + 12, cy - 3.2), (cx - 11, cy - 4.2)], holo, 2, r=0.4,
-                grp=G_PROP)
-        for i, x in enumerate((-8.5, -5.5, -2.5, 0.5, 3.5, 6.5, 9.5)):
-            hgt = 2.0 + 5.5 * abs(math.sin(rig.pose.ch("eq") * 6.283 + i * 1.7))
-            cv.capsule((cx + x, cy + 2.6), (cx + x, cy + 2.6 + hgt), 0.9, 0.9, neon if i % 2 else holo, 3, grp=G_PROP)
+        cx = rig.hip[0] + 11.0
+        cy = rig.chest[1] - 8.5
+        cv.poly([(cx - 15, cy), (cx + 16, cy + 1.6), (cx + 14, cy - 3.6), (cx - 13, cy - 4.8)], holo, 1, r=0.4, grp=G_PROP)
+        for x in (-8.0, 8.0):
+            cv.ellipse(cx + x, cy - 1.6, 4.6, 1.3, holo, 3, rot=0.05)
+            cv.ellipse(cx + x, cy - 1.6, 1.6, 0.6, neon, 4, rot=0.05)
+        for i, x in enumerate((-11.0, -7.7, -4.4, -1.1, 2.2, 5.5, 8.8, 12.1)):
+            hgt = 1.6 + 5.0 * abs(math.sin(rig.pose.ch("eq") * 6.283 + i * 1.7))
+            cv.capsule((cx + x, cy + 3.0), (cx + x, cy + 3.0 + hgt), 0.9, 0.9, neon if i % 2 else holo, 3, grp=G_PROP)
 
 
 def _idle(pose: Pose, p: float) -> Pose:
@@ -117,14 +153,15 @@ register(
         home_scene="cyber",
         figure=Neko,
         materials=[
-            M("hair", (240, 82, 178)),
-            M("iris", (40, 222, 236)),
-            M("top", (52, 46, 84)),
-            M("sleeve", (52, 46, 84)),
-            M("bottom", (255, 110, 170)),
-            M("legwear", (36, 32, 58)),
-            M("shoe", (240, 240, 250), value_span=0.2),
-            M("gear", (44, 44, 70)),
+            soft("hair", (255, 116, 178), (214, 62, 152), tip=(110, 214, 250), tip_shadow=(82, 140, 232)),
+            ramp("iris", [(16, 44, 112), (24, 112, 176), (48, 206, 224), (140, 244, 232), (232, 255, 246)]),
+            soft("top", (74, 66, 112), (50, 42, 86)),
+            soft("sleeve", (74, 66, 112), (50, 42, 86)),
+            soft("bottom", (255, 138, 186), (214, 84, 158)),
+            soft("legwear", (58, 50, 92), (40, 32, 70)),
+            soft("shoe", (250, 248, 255), (204, 196, 230)),
+            soft("gear", (52, 48, 82), (36, 30, 62)),
+            soft("clip", (255, 226, 120), (232, 166, 90)),
             M("neon", (60, 240, 255), emissive=True),
             M("holo", (150, 120, 255), emissive=True),
         ],

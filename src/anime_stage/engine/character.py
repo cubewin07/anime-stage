@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import time
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional, Tuple
 
@@ -39,8 +40,36 @@ class RenderState:
 
 # Finished frames for every character share one pool, so a solo performer on a large pane
 # and a full cast on a small one get the same memory ceiling.
-FRAME_CACHE: LRUCache = LRUCache(maxsize=16384, max_bytes=64 * 1024 * 1024)
+FRAME_CACHE: LRUCache = LRUCache(maxsize=16384, max_bytes=96 * 1024 * 1024)
 _UIDS = itertools.count(1)
+
+
+class DrawBudget:
+    """Caps how long one tick of the live app spends drawing frames it has never drawn before.
+
+    When a whole cast strikes new poses at once, the characters that no longer fit in the
+    tick keep their previous frame for a moment, which nobody notices, instead of stalling
+    everything on screen, which everybody does. Off unless `begin_tick` is called.
+    """
+
+    MAX_HOLD = 3  # ticks in a row a character may keep an outdated frame
+
+    def __init__(self) -> None:
+        self._left: Optional[float] = None
+
+    def begin_tick(self, seconds: Optional[float]) -> None:
+        """Allow `seconds` of new drawing until the next call; None removes the cap."""
+        self._left = seconds
+
+    def spent(self) -> bool:
+        return self._left is not None and self._left <= 0.0
+
+    def charge(self, seconds: float) -> None:
+        if self._left is not None:
+            self._left -= seconds
+
+
+DRAW_BUDGET = DrawBudget()
 
 
 class _Packed:
@@ -93,6 +122,8 @@ class Character:
         self.motions: Dict[str, mo.Motion] = {**mo.BASE_MOTIONS, **(motions or {})}
         self.cache: LRUCache = FRAME_CACHE if cache is None else cache
         self._uid = next(_UIDS)
+        self._last: Optional[Tuple[int, _Packed]] = None  # (size, frame) shown most recently
+        self._held = 0
 
     # ------------------------------------------------------------ posing
     def motion_for(self, action: str) -> mo.Motion:
@@ -142,7 +173,23 @@ class Character:
         size = max(8, int(size))
         key = (self._uid, self.pose(state)[0], light.cache_key(), size)
 
-        def build() -> _Packed:
-            return _Packed(resolve(self.paint(state, light, size), self.table, light))
+        last = self._last
+        if (
+            DRAW_BUDGET.spent()
+            and last is not None
+            and last[0] == size
+            and self._held < DrawBudget.MAX_HOLD
+            and key not in self.cache
+        ):
+            self._held += 1
+            return last[1].unpack()
 
-        return self.cache.get_or_build(key, build).unpack()
+        def build() -> _Packed:
+            t0 = time.perf_counter()
+            packed = _Packed(resolve(self.paint(state, light, size), self.table, light))
+            DRAW_BUDGET.charge(time.perf_counter() - t0)
+            return packed
+
+        packed = self.cache.get_or_build(key, build)
+        self._last, self._held = (size, packed), 0
+        return packed.unpack()

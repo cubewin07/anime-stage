@@ -24,10 +24,16 @@ from anime_stage.sprites import (
 _STATELESS_GRID_ACTIONS = ("dance", "signature", "jump", "walk", "wave")
 
 
+AMBIENT_ON_CHARACTERS = 0.42
+
+
 def scene_light(scene_id: str) -> Light:
     """Build character rim + ambient Light from the active scene's metadata."""
     meta = SCENES.get(scene_id, SCENES["sakura"])
-    return Light(key=meta.key_light, direction=meta.light_dir, ambient=meta.ambient)
+    # Characters take only part of a scene's tint: enough to belong there, while skin and
+    # hair keep the clear colours they were drawn with.
+    ambient = tuple(int(round(255 - (255 - c) * AMBIENT_ON_CHARACTERS)) for c in meta.ambient)
+    return Light(key=meta.key_light, direction=meta.light_dir, ambient=ambient)  # type: ignore[arg-type]
 
 
 def snap_pixel_sprite_height(desired_h: int, max_h: int) -> int:
@@ -194,7 +200,7 @@ def _render_agent_into_canvas(
 
     if agent.emote and agent.emote_timer > 0:
         emote_y = max(4, top_y + sh // 10)
-        draw_emote(canvas, agent.emote, cx, emote_y, scale=max(1, sh // 32))
+        draw_emote(canvas, agent.emote, cx, emote_y, scale=max(1, int(round(sh / 52))))
     elif chatter_icons and agent.chatter:
         from anime_stage import roster
 

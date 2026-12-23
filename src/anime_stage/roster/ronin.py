@@ -5,79 +5,105 @@ from __future__ import annotations
 import math
 
 from anime_stage.engine import motion as mo
-from anime_stage.engine.figure import G_BACK, G_PROP, Humanoid, Rig
+from anime_stage.engine.figure import G_BACK, G_EXTRA, G_LEG_F, G_LEG_N, G_LOWER, G_PROP, Humanoid, Rig
 from anime_stage.engine.pose import REST, Pose, keyed, wave
 from anime_stage.engine.raster import Canvas, Point
-from anime_stage.roster import M, CharacterDef, Traits, register
+from anime_stage.roster import M, CharacterDef, Traits, ramp, register, soft
 
 
 class Ronin(Humanoid):
     lower = "pants"
-    sh_w = 10.0
-    waist_w = 6.6
-    chest_w = 8.4
-    leg_r = (5.6, 5.2, 4.4)  # wide hakama legs
-    arm_r = (3.3, 2.9, 2.4)
-    sleeve_drop = 6.5
-    eye_h = 4.7
-    eye_slant = 0.55
-    shoe_len = 4.8
+    sh_w = 7.0
+    waist_w = 5.0
+    chest_w = 6.3
+    leg_r = (4.8, 5.0, 4.8)  # wide hakama legs
+    arm_r = (2.6, 2.4, 2.0)
+    sleeve_drop = 7.5
+    sleeve_trim = "gold"
+    eye_w = 5.4
+    eye_h = 6.2
+    eye_slant = 0.7
+    shoe_len = 4.0
+    blush_always = False
     default_expression = "focused"
-    bang_locks = (
-        (-10.0, -15.5, -7.0, 5.0),
-        (9.0, 14.5, -3.0, 5.0),
-        (-5.5, -9.5, -1.5, 5.6),
-        (4.5, 7.0, 2.6, 5.4),
-        (-0.5, -3.0, -0.5, 5.6),
+    fringe_line = (
+        (-21.0, 3.0), (-20.0, -9.0), (-15.0, 6.0), (-13.5, -1.5), (-8.0, 9.5), (-1.5, -3.5),
+        (2.0, 9.5), (4.0, 1.0), (9.5, 9.0), (17.0, -1.5), (17.5, 5.0), (20.5, -8.0), (21.0, 3.0),
     )
 
     def back(self, cv: Canvas, rig: Rig) -> None:
-        self.scarf_tails(cv, rig, "scarf", length=27.0, width=3.4, flap=rig.pose.ch("flap"))
-        if not (rig.pose.prop_f or rig.pose.prop_n):
-            self.sheathed(cv, rig, with_sword=True)
-        else:
-            self.sheathed(cv, rig, with_sword=False)
+        self.scarf_tails(cv, rig, "scarf", length=33.0, width=7.0, flap=rig.pose.ch("flap"))
+        self.sheathed(cv, rig, with_sword=not (rig.pose.prop_f or rig.pose.prop_n))
 
     def sheathed(self, cv: Canvas, rig: Rig, with_sword: bool) -> None:
-        a = rig.torso.pt(-3.0, 7.0)
-        d = (-math.cos(0.42), -math.sin(0.42))
-        tip = (a[0] + d[0] * 19.0, a[1] + d[1] * 19.0)
-        cv.capsule((a[0] - d[0] * 3.0, a[1] - d[1] * 3.0), tip, 1.3, 1.0, self.m("sheath"), 2, grp=G_BACK,
-                   form=1.0, bevel=1.0)
-        if with_sword:
-            hilt = (a[0] - d[0] * 9.5, a[1] - d[1] * 9.5)
-            cv.capsule((a[0] - d[0] * 3.4, a[1] - d[1] * 3.4), hilt, 1.0, 1.0, self.m("hilt"), 2, grp=G_BACK)
-            g = (a[0] - d[0] * 3.4, a[1] - d[1] * 3.4)
-            cv.ellipse(g[0], g[1], 1.9, 1.9, self.m("gold"), 2, grp=G_BACK)
+        a = rig.torso.pt(-2.5, 5.5)
+        d = (-math.cos(0.50), -math.sin(0.50))
+        tip = (a[0] + d[0] * 25.0, a[1] + d[1] * 25.0 + 3.0)
+        cv.lock((a[0] - d[0] * 3.0, a[1] - d[1] * 3.0), (a[0] + d[0] * 13.0, a[1] + d[1] * 13.0 - 1.5), tip, 1.5, 1.1,
+                self.m("sheath"), 2, grp=G_BACK, form=1.0, bevel=1.0, hi=0.4)
+        cv.ellipse(tip[0], tip[1], 1.4, 1.4, self.m("gold"), 2, grp=G_BACK)
+
+    def hilt(self, cv: Canvas, rig: Rig) -> None:
+        a = rig.torso.pt(-2.5, 5.5)
+        d = (-math.cos(0.50), -math.sin(0.50))
+        g = (a[0] - d[0] * 7.0, a[1] - d[1] * 7.0)
+        end = (g[0] - d[0] * 8.5, g[1] - d[1] * 8.5)
+        cv.capsule(g, end, 1.25, 1.25, self.m("hilt"), 2, grp=G_PROP, cast=0.8)
+        for k in (0.3, 0.55, 0.8):
+            p = (g[0] + (end[0] - g[0]) * k, g[1] + (end[1] - g[1]) * k)
+            cv.dot(p[0], p[1], self.m("trim"), 2, r=0.45, only=self.m("hilt"))
+        cv.capsule((g[0] - d[1] * 2.3, g[1] + d[0] * 2.3), (g[0] + d[1] * 2.3, g[1] - d[0] * 2.3), 0.8, 0.8, self.m("gold"),
+                   2, grp=G_PROP)
 
     def hair_back(self, cv: Canvas, rig: Rig) -> None:
-        self.back_hair_short(cv, rig, drop=4.0, extra=2.0)
-        self.spikes(cv, rig, (150, 172, 196, 222), length=6.0, width=4.6)
-        # High topknot tail whipping back.
-        a = rig.head.pt(-7.0 - rig.turn * 2.0, 17.0)
-        self.tail_lock(cv, rig, a, 17.0, 3.4, 0.6, angle=-1.9, curl=-2.0, sway_k=1.4, belly=1.2)
+        h = rig.head
+        cv.fade(self.m("hair"), h.oy + 14.0, h.oy - 22.0)
+        # A high ponytail whipping back in the wind.
+        a = h.pt(-8.0 - rig.turn * 3.0, 19.0)
+        for ln, wd, ang, curl, sh in ((34.0, 8.0, -1.45, -7.0, 1), (50.0, 11.0, -0.72, -11.0, 1), (45.0, 11.0, -1.05, -12.0, 2)):
+            self.tress(cv, rig, a, ln, wd, angle=ang, curl=curl, sway_k=1.6, flip=-1, wave=1.6, root=0.30, shade=sh, split=0.6)
+        cv.capsule((a[0] - 2.6, a[1] - 1.0), (a[0] - 0.4, a[1] + 2.4), 2.6, 2.6, self.m("scarf"), 2, grp=G_EXTRA, form=1.0,
+                   bevel=1.6)
+        self.bob(cv, rig, drop=13.0, width=21.0, tips=5)
+        self.tufts(cv, rig, ((150, 6.0, 9.0), (174, 7.0, 10.0), (196, 6.0, 9.0), (6, 5.0, 9.0), (-14, 5.0, 9.0)))
 
     def hair_front(self, cv: Canvas, rig: Rig) -> None:
-        self.hair_cap(cv, rig)
-        self.bangs(cv, rig)
-        self.side_locks(cv, rig, length=11.0, width=2.8, curl=0.6)
-        self.hair_shine(cv, rig)
+        self.fringe(cv, rig, part=-5.0, spikes=((38, 4.5, -7), (66, 5.0, 8), (92, 6.0, 10), (140, 4.5, 9)))
+        self.side_locks(cv, rig, length=22.0, width=5.4, curl=1.0)
+
+    def lower_garment(self, cv: Canvas, rig: Rig) -> None:
+        super().lower_garment(cv, rig)
+        for hipj, ank, far in ((rig.hip_f, rig.ank_f, True), (rig.hip_n, rig.ank_n, False)):  # hakama pleats
+            for dx in (-1.6, 1.3):
+                cv.tone_curve((hipj[0] + dx * 0.5, hipj[1] + 2.0), (0.5 * (hipj[0] + ank[0]) + dx, 0.5 * (hipj[1] + ank[1])),
+                              (ank[0] + dx * 1.3, ank[1] - 0.5), -1, width=0.5, mats=self.m("bottom"),
+                              grps=(G_LEG_F,) if far else (G_LEG_N, G_LOWER))
 
     def outfit(self, cv: Canvas, rig: Rig) -> None:
-        self.collar_cross(cv, rig, "trim", depth=10.0)
-        self.band(cv, rig, 7.0, 10.4, "sash", 2)
-        self.scarf_wrap(cv, rig, "scarf")
+        self.collar_cross(cv, rig, "trim", depth=9.0, under="scarf")
+        self.band(cv, rig, 4.2, 7.0, "sash", 2)
+        self.band(cv, rig, 5.2, 5.9, "gold", 2)
+        if not (rig.pose.prop_f or rig.pose.prop_n):
+            self.hilt(cv, rig)
+
+    def collar(self, cv: Canvas, rig: Rig) -> None:
+        self.scarf_wrap(cv, rig, "scarf", r=3.6, w=8.4)
 
     def held(self, cv: Canvas, rig: Rig, name: str, hand: Point, ang: float, far: bool) -> None:
         if name != "katana":
             return
         direction = rig.pose.ch("blade", 1.2)
-        tip, butt = self.rod(cv, hand, direction, 24.0, 0.0, "blade", r=0.95, shade=3)
-        self.rod(cv, hand, direction, 1.5, 5.5, "hilt", r=1.0)
         dx, dy = math.sin(direction), math.cos(direction)
-        g = (hand[0] + dx * 1.6, hand[1] + dy * 1.6)
-        cv.capsule((g[0] - dy * 2.0, g[1] + dx * 2.0), (g[0] + dy * 2.0, g[1] - dx * 2.0), 0.8, 0.8,
-                   self.m("gold"), 2, grp=G_PROP)
+        a = (hand[0] + dx * 2.0, hand[1] + dy * 2.0)
+        tip = (hand[0] + dx * 36.0 - dy * 2.6, hand[1] + dy * 36.0 + dx * 2.6)
+        mid = (hand[0] + dx * 20.0 + dy * 1.0, hand[1] + dy * 20.0 - dx * 1.0)
+        cv.lock(a, mid, tip, 1.25, 0.5, self.m("blade"), 2, n=8, grp=G_PROP)
+        cv.lock(a, mid, tip, 0.5, 0.2, self.m("blade"), 4, n=8)
+        self.rod(cv, hand, direction, 1.8, 6.5, "hilt", r=1.2)
+        g = (hand[0] + dx * 2.2, hand[1] + dy * 2.2)
+        cv.capsule((g[0] - dy * 2.4, g[1] + dx * 2.4), (g[0] + dy * 2.4, g[1] - dx * 2.4), 0.9, 0.9, self.m("gold"), 2,
+                   grp=G_PROP)
+        self.grip(cv, hand)
 
 
 def _idle(pose: Pose, p: float) -> Pose:
@@ -128,19 +154,19 @@ register(
         home_scene="rooftop",
         figure=Ronin,
         materials=[
-            M("hair", (62, 66, 138)),
-            M("iris", (110, 196, 255)),
-            M("top", (48, 56, 98)),
-            M("sleeve", (48, 56, 98)),
-            M("trim", (214, 220, 240), value_span=0.2),
-            M("bottom", (72, 78, 112)),
-            M("sash", (30, 32, 58)),
-            M("legwear", (72, 78, 112)),
-            M("shoe", (150, 110, 80)),
-            M("scarf", (222, 46, 64)),
-            M("sheath", (34, 30, 52)),
-            M("hilt", (60, 44, 84)),
-            M("gold", (240, 196, 90)),
+            soft("hair", (72, 84, 158), (46, 50, 114), tip=(112, 176, 240), tip_shadow=(74, 116, 204)),
+            ramp("iris", [(20, 34, 96), (34, 82, 170), (74, 160, 240), (150, 220, 255), (232, 250, 255)]),
+            soft("top", (66, 76, 128), (44, 48, 94)),
+            soft("sleeve", (66, 76, 128), (44, 48, 94)),
+            soft("trim", (242, 240, 250), (198, 196, 226)),
+            soft("bottom", (96, 100, 142), (66, 66, 108)),
+            soft("sash", (48, 44, 84), (34, 28, 60)),
+            soft("legwear", (96, 100, 142), (66, 66, 108)),
+            soft("shoe", (176, 126, 96), (122, 80, 76)),
+            soft("scarf", (236, 66, 82), (172, 34, 74)),
+            soft("sheath", (62, 48, 88), (40, 30, 62)),
+            soft("hilt", (70, 54, 100), (48, 36, 72)),
+            soft("gold", (250, 206, 112), (212, 146, 82)),
             M("blade", (150, 236, 255), emissive=True),
         ],
         motions={

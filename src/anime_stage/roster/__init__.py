@@ -108,3 +108,8 @@ def M(name: str, rgb: RGB, emissive: bool = False, **kw: float) -> Material:
 
 def ramp(name: str, colors: Sequence[RGB], emissive: bool = False) -> Material:
     return Material.from_ramp(name, colors, emissive=emissive)
+
+
+def soft(name: str, base: RGB, shadow: RGB, **kw: RGB) -> Material:
+    """Hand-picked base and shadow colours; `tip` makes the material fade into a second colour."""
+    return Material.soft(name, base, shadow, **kw)

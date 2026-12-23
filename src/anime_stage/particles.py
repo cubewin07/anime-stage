@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import List, Tuple
 
 import numpy as np
@@ -32,14 +33,58 @@ class Particle:
     angle: float = 0.0
 
 
-def _blend_px(canvas: np.ndarray, x: int, y: int, col: RGB, alpha: float) -> None:
-    h, w, _ = canvas.shape
-    if 0 <= x < w and 0 <= y < h and alpha > 0.01:
-        a = min(1.0, max(0.0, alpha))
-        dst = canvas[y, x]
-        canvas[y, x, 0] = int(col[0] * a + dst[0] * (1.0 - a))
-        canvas[y, x, 1] = int(col[1] * a + dst[1] * (1.0 - a))
-        canvas[y, x, 2] = int(col[2] * a + dst[2] * (1.0 - a))
+def _rect(canvas: np.ndarray, x: int, y: int, w: int, h: int, col: RGB, alpha: float) -> None:
+    """Blend a w x h block of one colour whose top-left pixel is (x, y)."""
+    ch, cw, _ = canvas.shape
+    x0, y0, x1, y1 = max(0, x), max(0, y), min(cw, x + w), min(ch, y + h)
+    if x1 <= x0 or y1 <= y0 or alpha <= 0.01:
+        return
+    a = min(1.0, alpha)
+    patch = canvas[y0:y1, x0:x1]
+    patch[:] = patch * (1.0 - a) + np.multiply(col, a)
+
+
+def _stamp(canvas: np.ndarray, cx: int, cy: int, mask: np.ndarray, col: RGB, alpha: float) -> None:
+    """Blend one colour through a mask centred on (cx, cy)."""
+    ch, cw, _ = canvas.shape
+    mh, mw = mask.shape
+    x, y = cx - mw // 2, cy - mh // 2
+    x0, y0, x1, y1 = max(0, x), max(0, y), min(cw, x + mw), min(ch, y + mh)
+    if x1 <= x0 or y1 <= y0 or alpha <= 0.01:
+        return
+    a = min(1.0, alpha)
+    m = mask[y0 - y : y1 - y, x0 - x : x1 - x]
+    patch = canvas[y0:y1, x0:x1]
+    patch[m] = patch[m] * (1.0 - a) + np.multiply(col, a)
+
+
+@lru_cache(maxsize=128)
+def _shape(kind: str, r: int) -> np.ndarray:
+    """Small centred pixel shapes of radius r."""
+    yy, xx = np.mgrid[-r : r + 1, -r : r + 1]
+    d2 = xx * xx + yy * yy
+    if kind == "disc":
+        return d2 <= r * r
+    if kind == "circle":
+        return (d2 >= r * r - r) & (d2 <= r * r + 1)
+    if kind == "diamond":
+        return np.abs(xx) + np.abs(yy) <= r
+    if kind == "sparkle":  # four thin points with hollow sides
+        return np.sqrt(np.abs(xx)) + np.sqrt(np.abs(yy)) <= math.sqrt(r) + 1e-6
+    # heart: two round lobes above a point
+    lobe = max(1.0, r * 0.56)
+    lobes = np.hypot(np.abs(xx) - r * 0.46, yy + r * 0.34) <= lobe
+    return lobes | ((yy > -r * 0.34) & (np.abs(xx) <= (r - yy) * 0.74))
+
+
+@lru_cache(maxsize=16)
+def _letter_z(size: int, thick: int) -> np.ndarray:
+    mask = np.zeros((size, size), dtype=bool)
+    mask[:thick] = mask[-thick:] = True
+    for row in range(size):
+        x = size - 1 - row
+        mask[row, max(0, x - thick + 1) : x + 1] = True
+    return mask
 
 
 def _draw_line_alpha(
@@ -52,18 +97,18 @@ def _draw_line_alpha(
     alpha: float,
     thickness: int = 1,
 ) -> None:
-    steps = max(1, int(max(abs(x1 - x0), abs(y1 - y0))))
     r = max(0, thickness // 2)
-    for i in range(steps + 1):
-        t = i / steps
-        cx = int(round(x0 + (x1 - x0) * t))
-        cy = int(round(y0 + (y1 - y0) * t))
-        if r == 0:
-            _blend_px(canvas, cx, cy, col, alpha)
-        else:
-            for dy in range(-r, r + 1):
-                for dx in range(-r, r + 1):
-                    _blend_px(canvas, cx + dx, cy + dy, col, alpha)
+    left, top = min(x0, x1) - r, min(y0, y1) - r
+    mask = np.zeros((abs(y1 - y0) + 2 * r + 1, abs(x1 - x0) + 2 * r + 1), dtype=bool)
+    t = np.linspace(0.0, 1.0, max(abs(x1 - x0), abs(y1 - y0), 1) + 1)
+    xs = np.rint(x0 + (x1 - x0) * t).astype(int) - left
+    ys = np.rint(y0 + (y1 - y0) * t).astype(int) - top
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            mask[ys + dy, xs + dx] = True
+    # A brush dragged along a line lays its paint down several times over.
+    solid = 1.0 - (1.0 - min(1.0, max(0.0, alpha))) ** (2 * r + 1)
+    _stamp(canvas, left + mask.shape[1] // 2, top + mask.shape[0] // 2, mask, col, solid)
 
 
 class ParticleSystem:
@@ -572,6 +617,7 @@ class ParticleSystem:
         h, w, _ = canvas_rgb.shape
         scale_unit = max(1.0, min(w, h) * 0.04)
         u = max(1, int(round(min(w, h) / 110.0)))
+        thin = (u + 1) // 2  # line width of the finer details
 
         for p in self.particles:
             is_bg = p.kind in BG_KINDS
@@ -591,93 +637,56 @@ class ParticleSystem:
                     a = i * (2.0 * math.pi / pts) + prog * 3.0
                     rx = px + int(round(math.cos(a) * rad_x))
                     ry = py + int(round(math.sin(a) * rad_y))
-                    for dy in range(u):
-                        for dx in range(u):
-                            _blend_px(canvas_rgb, rx + dx, ry + dy, p.color, alpha * 0.9)
+                    _rect(canvas_rgb, rx, ry, u, u, p.color, alpha * 0.9)
                     if p.kind == "magic_circle" and i % 3 == 0:
-                        _blend_px(canvas_rgb, rx, ry - u, (255, 245, 180), alpha * 0.8)
+                        _rect(canvas_rgb, rx, ry - u, thin, thin, (255, 245, 180), alpha * 0.8)
             elif p.kind == "eq_bar":
                 bar_h = max(2, int(round((1.0 - prog * 0.6) * scale_unit * 0.9 * p.size)))
-                bar_w = max(2, u + 1)
-                for dy in range(bar_h):
-                    for dx in range(bar_w):
-                        _blend_px(canvas_rgb, px + dx, py - dy, p.color, alpha * 0.85)
+                _rect(canvas_rgb, px, py - bar_h + 1, max(2, u + 1), bar_h, p.color, alpha * 0.85)
             elif p.kind == "slash":
                 span = max(4, int(round(scale_unit * 2.2 * p.size)))
                 dx = int(round(math.cos(p.angle) * span))
                 dy = int(round(math.sin(p.angle) * span * 0.65))
-                _draw_line_alpha(canvas_rgb, px - dx, py - dy, px + dx, py + dy, p.color, alpha, thickness=max(2, u + 1))
-                _draw_line_alpha(canvas_rgb, px - dx // 2, py - dy // 2, px + dx // 2, py + dy // 2, (255, 255, 255), alpha, thickness=max(1, u))
+                _draw_line_alpha(canvas_rgb, px - dx, py - dy, px + dx, py + dy, p.color, alpha, max(2, u + 1))
+                _draw_line_alpha(
+                    canvas_rgb, px - dx // 2, py - dy // 2, px + dx // 2, py + dy // 2, (255, 255, 255), alpha, u
+                )
             elif p.kind == "spark":
-                for dy in range(u):
-                    for dx in range(u):
-                        _blend_px(canvas_rgb, px + dx, py + dy, (255, 255, 255), alpha)
-                arm = max(1, u)
-                for ox, oy in ((-arm, 0), (arm, 0), (0, -arm), (0, arm)):
-                    _blend_px(canvas_rgb, px + ox, py + oy, p.color, alpha * 0.85)
+                _stamp(canvas_rgb, px, py, _shape("sparkle", 2 * u), p.color, alpha * 0.85)
+                _stamp(canvas_rgb, px, py, _shape("diamond", u // 2), (255, 255, 255), alpha)
             elif p.kind == "note":
-                for dy in range(u):
-                    for dx in range(u + 1):
-                        _blend_px(canvas_rgb, px + dx, py + dy, p.color, alpha)
-                for s in range(1, 3 * u + 1):
-                    _blend_px(canvas_rgb, px + u, py - s, p.color, alpha)
-                for fx in range(u, 2 * u + 1):
-                    _blend_px(canvas_rgb, px + fx, py - 3 * u, p.color, alpha * 0.9)
+                _stamp(canvas_rgb, px, py, _shape("disc", (u + 1) // 2), p.color, alpha)
+                _rect(canvas_rgb, px + (u + 1) // 2, py - 3 * u, thin, 3 * u, p.color, alpha)
+                _rect(canvas_rgb, px + (u + 1) // 2 + thin, py - 3 * u, u, thin, p.color, alpha * 0.9)
             elif p.kind == "zzz":
-                for ox in (0, u, 2 * u):
-                    for dy in range(u):
-                        for dx in range(u):
-                            _blend_px(canvas_rgb, px + ox + dx, py - 2 * u + dy, p.color, alpha)
-                            _blend_px(canvas_rgb, px + ox + dx, py + dy, p.color, alpha)
-                _blend_px(canvas_rgb, px + u, py - u, p.color, alpha)
+                _stamp(canvas_rgb, px, py, _letter_z(3 * u + 1, thin), p.color, alpha)
             elif p.kind == "petal":
-                for dy in range(max(1, u)):
-                    for dx in range(max(2, u + 1)):
-                        _blend_px(canvas_rgb, px + dx, py + dy, p.color, alpha)
+                _rect(canvas_rgb, px, py, max(2, u + 1), u, p.color, alpha)
             elif p.kind == "spotlight":
                 beam_h = max(6, int(round(scale_unit * 4.5 * p.size)))
                 half_top = max(1, int(round(scale_unit * 0.4 * p.size)))
                 half_bot = max(3, int(round(scale_unit * 1.3 * p.size)))
-                for dy in range(beam_h):
-                    frac = dy / max(1, beam_h - 1)
-                    hw = int(round(half_top + (half_bot - half_top) * frac))
-                    yy = py - beam_h + dy
-                    if 0 <= yy < h:
-                        for dx in range(-hw, hw + 1):
-                            _blend_px(canvas_rgb, px + dx, yy, p.color, alpha * 0.22)
+                rows = np.arange(beam_h)[:, None]
+                cols = np.abs(np.arange(-half_bot, half_bot + 1))[None, :]
+                beam = cols <= np.rint(half_top + (half_bot - half_top) * rows / max(1, beam_h - 1))
+                _stamp(canvas_rgb, px, py - beam_h + beam_h // 2, beam, p.color, alpha * 0.22)
             elif p.kind == "heart":
-                s = max(1, u)
-                for ox, oy in ((-s, -s), (s, -s), (-s, 0), (0, 0), (s, 0), (0, s)):
-                    _blend_px(canvas_rgb, px + ox, py + oy, p.color, alpha)
+                _stamp(canvas_rgb, px, py, _shape("heart", max(1, int(round(1.6 * u)))), p.color, alpha)
             elif p.kind == "wisp":
-                rad = max(1, u)
-                for dy in range(-rad, rad + 1):
-                    for dx in range(-rad, rad + 1):
-                        if abs(dx) + abs(dy) <= rad:
-                            _blend_px(canvas_rgb, px + dx, py + dy, p.color, alpha * 0.85)
-                _blend_px(canvas_rgb, px, py - rad - 1, (255, 255, 255), alpha * 0.9)
+                _stamp(canvas_rgb, px, py, _shape("diamond", u), p.color, alpha * 0.85)
+                _rect(canvas_rgb, px, py - u - thin, thin, thin, (255, 255, 255), alpha * 0.9)
             elif p.kind == "feather":
                 for i in range(-u, u + 2):
-                    _blend_px(canvas_rgb, px + i, py + int(round(i * p.angle)), p.color, alpha)
-                _blend_px(canvas_rgb, px, py, (220, 232, 248), alpha * 0.7)
+                    _rect(canvas_rgb, px + i, py + int(round(i * p.angle)), 1, thin, p.color, alpha)
+                _rect(canvas_rgb, px, py, thin, thin, (220, 232, 248), alpha * 0.7)
             elif p.kind == "smoke":
                 rad = max(1, int(round((1.0 + prog * 0.9) * u * p.size)))
-                for dy in range(-rad, rad + 1):
-                    for dx in range(-rad, rad + 1):
-                        if dx * dx + dy * dy <= rad * rad:
-                            _blend_px(canvas_rgb, px + dx, py + dy, p.color, alpha * 0.55)
+                _stamp(canvas_rgb, px, py, _shape("disc", rad), p.color, alpha * 0.55)
             elif p.kind == "bubble":
                 rad = max(1, int(round(u * p.size)))
-                for dy in range(-rad, rad + 1):
-                    for dx in range(-rad, rad + 1):
-                        d2 = dx * dx + dy * dy
-                        if rad * rad - rad <= d2 <= rad * rad + 1:
-                            _blend_px(canvas_rgb, px + dx, py + dy, p.color, alpha * 0.9)
-                _blend_px(canvas_rgb, px - rad // 2, py - rad // 2, (255, 255, 255), alpha)
+                _stamp(canvas_rgb, px, py, _shape("circle", rad), p.color, alpha * 0.9)
+                _rect(canvas_rgb, px - rad // 2, py - rad // 2, thin, thin, (255, 255, 255), alpha)
             else:
-                rad = max(1, u)
-                for dy in range(rad):
-                    for dx in range(rad):
-                        _blend_px(canvas_rgb, px + dx, py + dy, p.color, alpha)
-                        if p.size >= 1.4:
-                            _blend_px(canvas_rgb, px + dx + 1, py + dy, p.color, alpha * 0.65)
+                _rect(canvas_rgb, px, py, u, u, p.color, alpha)
+                if p.size >= 1.4:
+                    _rect(canvas_rgb, px + u, py, thin, u, p.color, alpha * 0.65)
