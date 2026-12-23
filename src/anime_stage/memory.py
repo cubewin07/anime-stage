@@ -7,7 +7,7 @@ import math
 import os
 import tempfile
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Dict, Optional, Set, Tuple
@@ -72,12 +72,14 @@ class BuddyMemory:
     path: Path = field(default_factory=lambda: get_config_dir() / "buddies.json")
     clock: Callable[[], float] = time.time
     records: Dict[str, BuddyRecord] = field(default_factory=dict)
+    _saved: Dict[str, BuddyRecord] = field(default_factory=dict)  # as last read or written here
     _changed: Set[str] = field(default_factory=set)
 
     @classmethod
     def load(cls, path: Optional[Path] = None, clock: Callable[[], float] = time.time) -> "BuddyMemory":
         memory = cls(clock=clock) if path is None else cls(path=path, clock=clock)
         memory.records = memory._read()
+        memory._saved = {cid: replace(rec) for cid, rec in memory.records.items()}
         return memory
 
     def _read(self) -> Dict[str, BuddyRecord]:
@@ -123,11 +125,33 @@ class BuddyMemory:
         self._grow(rec, WIN)
         return rec
 
+    def _merged(self, cid: str, stored: Optional[BuddyRecord]) -> BuddyRecord:
+        """Add what happened here since the last save to what is stored now."""
+        mine = self.records[cid]
+        if stored is None:
+            return replace(mine)
+        before = self._saved.get(cid) or BuddyRecord(met=mine.met, last_seen=mine.last_seen)
+        gained = mine.friendship - before.friendship
+        out = replace(
+            stored,
+            met=min(stored.met, mine.met),
+            last_seen=max(stored.last_seen, mine.last_seen),
+            pets=stored.pets + mine.pets - before.pets,
+        )
+        if stored.day < mine.day:
+            out.day, out.today = mine.day, 0
+        elif before.day != mine.day:
+            gained -= NEW_DAY  # the other one has counted this day already
+        self._grow(out, gained)
+        return out
+
     def save(self) -> bool:
         if not self._changed:
             return True
-        # Another anime-stage may have saved in the meantime. Replace only what changed here.
-        records = {**self._read(), **{cid: self.records[cid] for cid in self._changed}}
+        # Another anime-stage, in the next pane, may have saved in the meantime.
+        records = self._read()
+        merged = {cid: self._merged(cid, records.get(cid)) for cid in self._changed}
+        records.update(merged)
         payload = {"version": 1, "buddies": {cid: asdict(rec) for cid, rec in sorted(records.items())}}
         tmp = None
         try:
@@ -140,5 +164,8 @@ class BuddyMemory:
             if tmp is not None and os.path.exists(tmp):
                 os.unlink(tmp)
             return False
+        for cid, rec in merged.items():
+            vars(self.records[cid]).update(vars(rec))  # in place: buddies on screen hold these
+            self._saved[cid] = rec
         self._changed.clear()
         return True

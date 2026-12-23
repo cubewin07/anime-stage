@@ -360,6 +360,36 @@ def test_memory_survives_restarts_other_windows_and_damage(tmp_path: Path) -> No
         assert BuddyMemory.load(path, clock).records == {}, junk[:40]
 
 
+def test_two_panes_with_the_same_buddy_add_up(tmp_path: Path) -> None:
+    path, now = tmp_path / "b.json", [NOON]
+    clock = lambda: now[0]  # noqa: E731
+    first, second = BuddyMemory.load(path, clock), BuddyMemory.load(path, clock)
+    for memory, pets in ((first, 3), (second, 2)):
+        memory.meet("oni")
+        for _ in range(pets):
+            memory.pet("oni")
+        assert memory.save()
+    rec = BuddyMemory.load(path, clock).records["oni"]
+    assert (rec.pets, rec.friendship) == (5, NEW_DAY + 5), "the day counts once"
+
+    on_screen = first.records["oni"]
+    for _ in range(4):  # an idle pane must not undo anything, nor count twice
+        first.meet("oni")
+        second.meet("oni")
+        assert first.save() and second.save()
+    assert BuddyMemory.load(path, clock).records["oni"].pets == on_screen.pets == 5
+    for memory in (first, second):
+        for _ in range(50):
+            memory.pet("oni")
+        memory.save()
+    assert second.records["oni"].today == DAILY_CAP and second.records["oni"].pets == 105
+    now[0] += DAY_S
+    for memory in (first, second):
+        memory.meet("oni")
+        memory.save()
+    assert BuddyMemory.load(path, clock).records["oni"].friendship == DAILY_CAP + NEW_DAY
+
+
 def test_unwritable_memory_is_not_fatal(tmp_path: Path) -> None:
     (tmp_path / "file").write_text("")
     memory = BuddyMemory.load(tmp_path / "file" / "buddies.json")
