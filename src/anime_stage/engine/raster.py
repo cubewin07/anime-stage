@@ -19,9 +19,11 @@ snapped to discrete cel bands.
 from __future__ import annotations
 
 import math
-from typing import Iterable, Optional, Sequence, Tuple, Union
+from functools import lru_cache
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
+from PIL import Image, ImageDraw
 
 Point = Tuple[float, float]
 MatSel = Union[int, Sequence[int], None]
@@ -69,7 +71,7 @@ def sd_capsule(
 def sd_poly(X: np.ndarray, Y: np.ndarray, pts: Sequence[Point], r: float = 0.0) -> np.ndarray:
     """Polygon distance (any simple polygon), optionally inflated/rounded by `r`."""
     V = np.asarray(pts, dtype=np.float32)
-    Vj = np.roll(V, 1, axis=0)
+    Vj = np.concatenate((V[-1:], V[:-1]))
     ex = (Vj[:, 0] - V[:, 0])[:, None, None]
     ey = (Vj[:, 1] - V[:, 1])[:, None, None]
     vy = V[:, 1][:, None, None]
@@ -108,18 +110,59 @@ def smin(a: np.ndarray, b: np.ndarray, k: float) -> np.ndarray:
     return b + (a - b) * h - k * h * (1.0 - h)
 
 
+@lru_cache(maxsize=None)
+def _ramp(n: int) -> np.ndarray:
+    """0..1 in n steps. Shared, so never write to it."""
+    return np.linspace(0.0, 1.0, n + 1, dtype=np.float32)
+
+
+@lru_cache(maxsize=None)
+def _bezier_weights(n: int) -> np.ndarray:
+    t = _ramp(n)
+    return np.stack(((1 - t) ** 2, 2 * (1 - t) * t, t**2), axis=1)
+
+
 def bezier(p0: Point, p1: Point, p2: Point, n: int = 6) -> np.ndarray:
     """Sample a quadratic Bezier at n + 1 points -> (n + 1, 2)."""
-    t = np.linspace(0.0, 1.0, n + 1, dtype=np.float32)[:, None]
-    a = np.asarray(p0, dtype=np.float32)
-    b = np.asarray(p1, dtype=np.float32)
-    c = np.asarray(p2, dtype=np.float32)
-    return (1 - t) ** 2 * a + 2 * (1 - t) * t * b + t**2 * c
+    return _bezier_weights(n) @ np.array((p0, p1, p2), dtype=np.float32)
+
+
+def spline(pts: Sequence[Point], closed: bool = False, n: int = 6) -> List[Point]:
+    """Smooth curve through `pts` (centripetal-looking Catmull-Rom), `n` samples per span."""
+    k = len(pts)
+    if k < 3:
+        return list(pts)
+    out: List[Point] = []
+    for i in range(k if closed else k - 1):
+        if closed:
+            p0, p1, p2, p3 = pts[i - 1], pts[i], pts[(i + 1) % k], pts[(i + 2) % k]
+        else:
+            p0, p1, p2, p3 = pts[max(0, i - 1)], pts[i], pts[i + 1], pts[min(k - 1, i + 2)]
+        for j in range(n):
+            t = j / n
+            t2, t3 = t * t, t * t * t
+            a, b = -0.5 * t3 + t2 - 0.5 * t, 1.5 * t3 - 2.5 * t2 + 1.0
+            c, d = -1.5 * t3 + 2.0 * t2 + 0.5 * t, 0.5 * t3 - 0.5 * t2
+            out.append((a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0],
+                        a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]))
+    if not closed:
+        out.append(pts[-1])
+    return out
+
+
+def quad(p0: Point, p1: Point, p2: Point, n: int = 6) -> List[Point]:
+    """Points along a quadratic Bezier, without the end point (so edges can be chained)."""
+    out = []
+    for i in range(n):
+        t = i / n
+        a, b, c = (1 - t) * (1 - t), 2 * (1 - t) * t, t * t
+        out.append((a * p0[0] + b * p1[0] + c * p2[0], a * p0[1] + b * p1[1] + c * p2[1]))
+    return out
 
 
 def taper(w0: float, w1: float, n: int = 6, belly: float = 0.0) -> np.ndarray:
     """Width profile from w0 to w1 over n + 1 samples, optionally swelling in the middle."""
-    t = np.linspace(0.0, 1.0, n + 1, dtype=np.float32)
+    t = _ramp(n)
     return w0 + (w1 - w0) * t + belly * np.sin(t * math.pi)
 
 
@@ -136,6 +179,22 @@ def _gradient(d: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     gy[0] = d[0] - d[1]
     gy[-1] = d[-2] - d[-1]
     return gx, gy
+
+
+def _upsample(a: np.ndarray, rows: np.ndarray, cols: np.ndarray, h: int, w: int) -> np.ndarray:
+    """Bilinear interpolation of samples taken at `rows` x `cols` back onto an (h, w) grid."""
+    def weights(at: np.ndarray, n: int) -> Tuple[np.ndarray, np.ndarray]:
+        x = np.arange(n)
+        i = np.clip(np.searchsorted(at, x, side="right") - 1, 0, max(0, len(at) - 2))
+        span = np.maximum(at[np.minimum(i + 1, len(at) - 1)] - at[i], 1)
+        return i, ((x - at[i]) / span).astype(np.float32)
+
+    if a.shape[0] < 2 or a.shape[1] < 2:
+        return np.broadcast_to(a.mean(), (h, w)).copy()
+    i, fy = weights(rows, h)
+    j, fx = weights(cols, w)
+    v = a[i] + (a[i + 1] - a[i]) * fy[:, None]
+    return v[:, j] + (v[:, j + 1] - v[:, j]) * fx[None, :]
 
 
 class Region:
@@ -179,6 +238,7 @@ class Canvas:
         self.light_dir = 1 if light_dir >= 0 else -1
         self.L = (0.58 * self.light_dir, 0.81)  # toward the light, design space (y up)
         self._n = 0
+        self.fades: Dict[int, Tuple[float, float]] = {}  # material -> (y where its tip colour starts, is full)
 
     # ------------------------------------------------------------ helpers
     def thin(self, r: float, px: float = 0.56) -> float:
@@ -201,10 +261,9 @@ class Canvas:
         return Region(slice(r0, r1), slice(c0, c1), self.xs[None, c0:c1], self.ys[r0:r1, None])
 
     def region_pts(self, pts: Iterable[Point], pad: float = 0.0) -> Optional[Region]:
-        arr = np.asarray(list(pts) if not isinstance(pts, np.ndarray) else pts, dtype=np.float32)
-        return self.region(
-            float(arr[:, 0].min()), float(arr[:, 1].min()), float(arr[:, 0].max()), float(arr[:, 1].max()), pad
-        )
+        # Plain min/max: on the few dozen points of an outline they beat a trip through numpy.
+        xs, ys = zip(*(pts.tolist() if isinstance(pts, np.ndarray) else pts))
+        return self.region(float(min(xs)), float(min(ys)), float(max(xs)), float(max(ys)), pad)
 
     def _select(self, sl: Tuple[slice, slice], mats: MatSel, grps: MatSel) -> Optional[np.ndarray]:
         sel: Optional[np.ndarray] = None
@@ -352,6 +411,49 @@ class Canvas:
         if reg is not None:
             self.paint(reg, sd_poly(reg.X, reg.Y, pts, r), mat, shade, **kw)  # type: ignore[arg-type]
 
+    def shape(self, pts: Sequence[Point], mat: int, shade: int = 2, **kw: object) -> None:
+        """Fill an outline with many points (splines). Same look as `poly`, but far cheaper.
+
+        The silhouette is good to a fraction of a pixel; the distance behind the form shading
+        is sampled on a coarser grid, where nobody can tell the difference.
+        """
+        reg = self.region_pts(pts)
+        if reg is not None:
+            self.paint(reg, self.field(reg, pts, bool(kw.get("form"))), mat, shade, **kw)  # type: ignore[arg-type]
+
+    def tone_shape(self, pts: Sequence[Point], delta: int = -1, **kw: object) -> None:
+        reg = self.region_pts(pts)
+        if reg is not None:
+            self.shade(reg, self.field(reg, pts, False), delta, **kw)  # type: ignore[arg-type]
+
+    def field(self, reg: Region, pts: Sequence[Point], smooth: bool = True) -> np.ndarray:
+        """Signed distance to an outline on a region (just -1 / +1 unless `smooth`)."""
+        h, w = reg.rows.stop - reg.rows.start, reg.cols.stop - reg.cols.start
+        k = 3  # odd, so the sub-pixel sampled below is the exact centre of its pixel
+        img = Image.new("L", (w * k, h * k), 0)
+        x0, y0 = self.ox - reg.cols.start, self.oy - reg.rows.start
+        ImageDraw.Draw(img).polygon(
+            [((x0 + x * self.sx) * k - 0.5, (y0 - y * self.sy) * k - 0.5) for x, y in pts], fill=1
+        )
+        inside = np.frombuffer(img.tobytes(), np.uint8).reshape(h * k, w * k)[k // 2 :: k, k // 2 :: k] != 0
+        if not smooth:
+            return np.where(inside, -1.0, 1.0).astype(np.float32)
+        step = 1 if h * w < 500 else 4 if h * w < 9000 else 6
+        if step == 1:
+            d = np.abs(sd_poly(reg.X, reg.Y, pts))
+        else:
+            rows = np.minimum(np.arange(0, h + step - 1, step), h - 1)
+            cols = np.minimum(np.arange(0, w + step - 1, step), w - 1)
+            # Signed, so it crosses the edge cleanly; every other point of a fine curve is plenty.
+            d0 = sd_poly(reg.X[:, cols], reg.Y[rows], pts[:: 1 + len(pts) // 28])
+            d = _upsample(d0, rows, cols, h, w)
+            return np.where(inside, np.minimum(d, -1e-3), np.maximum(d, 1e-3))
+        return np.where(inside, -d - 1e-3, d + 1e-3)
+
+    def fade(self, mat: int, y0: float, y1: float) -> None:
+        """Blend `mat` into its tip colour from height y0 (none) down or up to y1 (full)."""
+        self.fades[mat] = (y0, y1)
+
     def ribbon(self, pts: np.ndarray, radii: np.ndarray, mat: int, shade: int = 2, **kw: object) -> None:
         rmax = float(np.max(radii))
         reg = self.region_pts(pts, pad=rmax)
@@ -397,11 +499,6 @@ class Canvas:
                    n: int = 5, **kw: object) -> None:
         pts = bezier(p0, p1, p2, n)
         self.tone_ribbon(pts, np.full(len(pts), self.thin(width * 0.5), dtype=np.float32), delta, **kw)
-
-    def tone_poly(self, pts: Sequence[Point], delta: int = -1, r: float = 0.0, **kw: object) -> None:
-        reg = self.region_pts(pts, pad=r)
-        if reg is not None:
-            self.shade(reg, sd_poly(reg.X, reg.Y, pts, r), delta, **kw)  # type: ignore[arg-type]
 
     # ------------------------------------------------------------ queries
     def filled(self) -> np.ndarray:

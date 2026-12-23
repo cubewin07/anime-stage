@@ -54,9 +54,9 @@ def test_kitty_renderer_zlib_chunks_overlays_and_roundtrip(monkeypatch: pytest.M
 
     monkeypatch.setattr(term, "get_pixel_size", lambda: (0, 0))
     renderer = KittyGraphicsRenderer(crt_scanlines=False)
-    assert renderer.retro_max_dim == 320
+    assert renderer.retro_max_dim == 640
     px_w, px_h = renderer.preferred_canvas_size(100, 35)
-    assert max(px_w, px_h) == 320
+    assert max(px_w, px_h) == 640
     assert px_w % 2 == 0 and px_h % 2 == 0
 
     frame = render_scene("sakura", px_h, px_w, 0.2)
@@ -176,6 +176,30 @@ def test_kitty_scale_factor_selection(
     assert KittyGraphicsRenderer(pixel_scale=3).scale_for(320, 180) == 3
     assert KittyGraphicsRenderer(pixel_scale=9).scale_for(320, 180) == 4
     assert KittyGraphicsRenderer(pixel_scale=0).scale_for(320, 180) == 1
+
+
+@pytest.mark.parametrize(
+    "pane_px, canvas, scale",
+    [
+        ((500, 300), (500, 300), 1),  # a small pane is drawn one to one
+        ((1280, 720), (640, 360), 2),
+        ((1001, 701), (501, 351), 2),  # does not divide evenly: the overhang is cut off
+        ((700, 1500), (234, 500), 3),  # tall sidebar
+        ((3840, 2160), (640, 360), 4),  # past the largest factor the terminal stretches the rest
+    ],
+)
+def test_kitty_canvas_divides_the_pane(
+    monkeypatch: pytest.MonkeyPatch, pane_px: tuple[int, int], canvas: tuple[int, int], scale: int
+) -> None:
+    import anime_stage.terminal as term
+
+    monkeypatch.setattr(term, "get_pixel_size", lambda: pane_px)
+    renderer = KittyGraphicsRenderer()
+    w, h = renderer.preferred_canvas_size(100, 35)
+    assert (w, h) == canvas and renderer.scale_for(w, h) == scale
+    header, raw = _kitty_payload(renderer.render_to_ansi(np.zeros((h, w, 3), dtype=np.uint8), cols=100, rows=35))
+    if scale < KittyGraphicsRenderer.MAX_SCALE:  # exactly the pane's pixels, so nothing is resampled
+        assert f"s={pane_px[0]},v={pane_px[1]}" in header
 
 
 @pytest.mark.parametrize("scale", [1, 2, 3, 4])

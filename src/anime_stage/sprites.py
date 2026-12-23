@@ -176,16 +176,14 @@ def alpha_blit(canvas_rgb: np.ndarray, sprite_rgba: np.ndarray, x: int, y: int) 
 
     patch = sprite_rgba[sy0:sy1, sx0:sx1]
     a_u8 = patch[:, :, 3]
+    dst = canvas_rgb[y0:y1, x0:x1]
     opaque = a_u8 == 255
-    if np.all(opaque):
-        canvas_rgb[y0:y1, x0:x1] = patch[:, :, :3]
-        return
-
-    alpha = a_u8[:, :, None].astype(np.float32) / 255.0
-    dst = canvas_rgb[y0:y1, x0:x1].astype(np.float32)
-    src = patch[:, :, :3].astype(np.float32)
-    blended = src * alpha + dst * (1.0 - alpha)
-    canvas_rgb[y0:y1, x0:x1] = np.clip(blended, 0, 255).astype(np.uint8)
+    np.copyto(dst, patch[:, :, :3], where=opaque[:, :, None])
+    # Only glows are translucent, so blending just those few pixels is far cheaper.
+    soft = (a_u8 != 0) & ~opaque
+    if soft.any():
+        alpha = a_u8[soft][:, None].astype(np.float32) / 255.0
+        dst[soft] = (patch[soft][:, :3] * alpha + dst[soft] * (1.0 - alpha)).astype(np.uint8)
 
 
 def alpha_blit_tinted(
@@ -213,14 +211,17 @@ def alpha_blit_tinted(
     sy1 = sy0 + (y1 - y0)
 
     patch = sprite_rgba[sy0:sy1, sx0:sx1]
-    alpha = (patch[:, :, 3:4].astype(np.float32) / 255.0) * max(0.0, min(1.0, alpha_scale))
-    dst = canvas_rgb[y0:y1, x0:x1].astype(np.float32)
-    src = patch[:, :, :3].astype(np.float32)
+    drawn = patch[:, :, 3] != 0
+    if not drawn.any():
+        return
+    pixels = patch[drawn].astype(np.float32)
+    alpha = pixels[:, 3:4] / 255.0 * max(0.0, min(1.0, alpha_scale))
+    dst = canvas_rgb[y0:y1, x0:x1]
+    src = pixels[:, :3]
     if tint_rgb is not None:
         tint = np.array(tint_rgb, dtype=np.float32)
         src = src * 0.45 + tint * 0.55
-    blended = src * alpha + dst * (1.0 - alpha)
-    canvas_rgb[y0:y1, x0:x1] = np.clip(blended, 0, 255).astype(np.uint8)
+    dst[drawn] = np.clip(src * alpha + dst[drawn] * (1.0 - alpha), 0, 255).astype(np.uint8)
 
 
 _EMOTE_GLYPHS = {

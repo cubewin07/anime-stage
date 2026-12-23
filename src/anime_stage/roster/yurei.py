@@ -5,78 +5,96 @@ from __future__ import annotations
 import math
 
 from anime_stage.engine import motion as mo
-from anime_stage.engine.figure import G_HAT, G_LOWER, G_PROP, Humanoid, Rig
+from anime_stage.engine.figure import G_EXTRA, G_HAT, G_LOWER, G_PROP, Humanoid, Rig
 from anime_stage.engine.pose import REST, Pose, wave
-from anime_stage.engine.raster import Canvas
-from anime_stage.roster import M, CharacterDef, Traits, ramp, register
+from anime_stage.engine.raster import Canvas, quad
+from anime_stage.roster import M, CharacterDef, Traits, ramp, register, soft
 
 
 class Yurei(Humanoid):
     lower = "none"
-    sleeve_drop = 12.5
+    sleeve_drop = 12.0
     sleeve_trim = "trim"
-    eye_slant = -0.45
-    blush_always = True
+    eye_slant = -0.5
     default_expression = "timid"
-    bang_locks = (
-        (-10.0, -15.5, -9.0, 5.8),
-        (9.5, 15.0, -8.0, 5.6),
-        (-6.0, -9.5, -1.5, 6.2),
-        (5.5, 9.0, -1.0, 6.0),
-        (-0.5, -1.0, 1.0, 6.6),
+    fringe_line = (
+        (-21.0, 1.0), (-19.5, -10.0), (-15.0, 4.5), (-13.5, -0.5), (-9.5, 6.5), (-8.5, 0.0), (-4.5, 7.0), (-3.5, -0.5),
+        (0.5, 7.5), (2.5, -0.5), (6.0, 7.0), (8.0, 0.0), (11.0, 6.0), (13.5, -0.5), (15.5, 4.0), (19.5, -9.0), (21.0, 1.0),
     )
 
     def solve(self, pose: Pose, expr=None, blink=None) -> Rig:
         # A ghost never touches the ground: she hovers, bobbing with her breathing.
-        hover = 3.0 + 1.2 * pose.breath + pose.lift
+        hover = 5.0 + 1.2 * pose.breath + pose.lift
         return super().solve(pose.but(airborne=True, lift=hover), expr, blink)
 
     def leg(self, cv: Canvas, rig: Rig, far: bool) -> None:
         return
 
     def hair_back(self, cv: Canvas, rig: Rig) -> None:
-        self.back_hair_long(cv, rig, length=47.0, width=23.0, n=7, flare=0.8, lock_w=6.6)
+        y = rig.head.oy
+        cv.fade(self.m("hair"), y - 14.0, y - 56.0)
+        self.mane(cv, rig, length=56.0, top=20.5, mid=25.0, bottom=20.0, tips=8, depth=12.0, wave=1.8)
 
     def hair_front(self, cv: Canvas, rig: Rig) -> None:
-        self.hair_cap(cv, rig)
-        self.bangs(cv, rig)
-        self.side_locks(cv, rig, length=28.0, width=3.8, curl=0.8)
-        self.hair_shine(cv, rig)
+        self.fringe(cv, rig, part=0.0, spikes=((30, 3.0, -10), (140, 3.4, 10)))
+        self.ahoge(cv, rig, x=5.0, size=6.0, lean=1.0)
+        self.side_locks(cv, rig, length=36.0, width=5.4, curl=1.4)
 
     def lower_garment(self, cv: Canvas, rig: Rig) -> None:
         # The kimono trails off into a wisp instead of legs.
-        a = rig.torso.pt(0.5, 5.0)
-        sw = rig.sway
-        mid = (a[0] - 2.0 + sw * 0.5, a[1] - 15.0)
-        tip = (a[0] - 10.0 + sw * 1.4, max(1.5, a[1] - 27.0 + rig.bounce))
-        cv.lock(a, mid, tip, 8.4, 0.5, self.m("top"), 2, n=9, belly=1.6, grp=G_LOWER, form=1.0, bevel=4.0,
-                cast=1.4)
-        cv.lock((a[0], a[1] - 9.0), (mid[0], mid[1] - 2.0), tip, 4.0, 0.3, self.m("trim"), 2, n=6, belly=0.6,
-                only_grp=G_LOWER)
+        t, sw = rig.torso, rig.sway
+        a = t.pt(0.3, 4.0)
+        base = max(1.2, a[1] - 31.0 + rig.bounce)
+        robe = self.m("robe")
+        tip = (a[0] - 15.0 + sw * 2.0, base)
+        knee = (a[0] - 1.0 + sw * 0.8, a[1] - 15.0)
+        left = quad(t.pt(-5.4, 6.0), (knee[0] - 10.5, knee[1] + 6.0), (knee[0] - 7.6, knee[1] - 3.0), 7) \
+            + quad((knee[0] - 7.6, knee[1] - 3.0), (tip[0] + 5.5, tip[1] + 6.0), tip, 6)
+        second = (tip[0] + 14.0 + sw * 0.4, base + 5.4)
+        notch = (knee[0] - 1.4, base + 8.6)
+        right = quad(tip, (notch[0] - 6.0, base + 2.0), notch, 5) + quad(notch, (second[0] - 3.0, base + 3.4), second, 4) \
+            + quad(second, (knee[0] + 10.5, knee[1] - 4.0), (knee[0] + 8.4, knee[1] + 4.0), 6) \
+            + quad((knee[0] + 8.4, knee[1] + 4.0), (a[0] + 7.4, a[1] - 2.0), t.pt(5.2 * rig.far, 6.0), 5) + [t.pt(5.2 * rig.far, 6.0)]
+        cv.fade(robe, a[1] - 9.0, base + 2.0)
+        cv.shape(left + right, robe, 2, grp=G_LOWER, form=1.0, bevel=4.0, cast=1.2)
+        cv.tone_curve(t.pt(1.5, 4.0), (knee[0] + 4.0, knee[1] + 4.0), (notch[0] + 1.0, notch[1] + 1.0), -1, width=1.2, mats=robe)
+        cv.tone_curve(t.pt(-2.5, 4.0), (knee[0] - 5.0, knee[1] + 3.0), (tip[0] + 5.0, tip[1] + 4.0), -1, width=0.7, mats=robe)
 
     def outfit(self, cv: Canvas, rig: Rig) -> None:
-        self.collar_cross(cv, rig, "trim", depth=9.5)
-        self.band(cv, rig, 6.5, 10.5, "obi", 2)
+        self.collar_cross(cv, rig, "trim", depth=8.5)
+        self.band(cv, rig, 5.0, 9.6, "obi", 2)
+        self.band(cv, rig, 6.9, 7.7, "cloth", 2)
+        self.bow(cv, rig.torso.pt(0.6, 7.3), 2.6, "cloth", tails=6.0)
 
     def headwear(self, cv: Canvas, rig: Rig) -> None:
         h = rig.head
-        R = self.head_r
+        # Spider lilies tucked into her hair, and the small white headcloth.
         x = rig.fx * 0.7
         cloth = self.m("cloth")
-        cv.poly([h.pt(x - 5.0, R - 6.5), h.pt(x + 5.0, R - 6.5), h.pt(x, R + 3.0)], cloth, 3, r=0.6, grp=G_HAT,
+        cv.poly([h.pt(x - 5.6, 14.0), h.pt(x + 5.6, 14.0), h.pt(x, 25.0)], cloth, 2, r=0.8, grp=G_HAT, form=1.0, bevel=2.0,
                 cast=1.0)
-        pts = [h.pt(math.cos(a) * (R + 1.5) - rig.turn, 2.4 + math.sin(a) * (R + 1.2))
-               for a in [math.radians(d) for d in range(40, 141, 20)]]
-        cv.stroke(pts, cloth, 2, width=1.4, only=self.m("hair"))
+        for side in (-1, 1):
+            cv.stroke([h.pt(x + side * 5.6, 14.6), h.pt(x * 0.6 + side * 14.0, 13.2), h.pt(side * 21.5, 8.0)], cloth, 2,
+                      width=1.1, only=self.m("hair"))
+        c = h.pt(-16.5 + rig.fx * 0.3, 9.5)
+        petal = self.m("lily")
+        for i in range(6):
+            a = 0.3 + i * math.pi / 3
+            tip = (c[0] + math.cos(a) * 5.2, c[1] + math.sin(a) * 5.2)
+            cv.lock(c, (c[0] + math.cos(a + 0.35) * 3.4, c[1] + math.sin(a + 0.35) * 3.4), tip, 0.7, 0.35, petal,
+                    2 if i % 2 else 3, n=4, belly=0.7, grp=G_EXTRA)
+        cv.dot(c[0], c[1], self.m("flame"), 3, r=1.0)
 
     def front(self, cv: Canvas, rig: Rig) -> None:
         # Hitodama: a cold flame drifting beside her leading hand.
         fl = rig.pose.ch("flicker")
-        c = (rig.hand_f[0] + 5.0 + rig.pose.ch("orbit_x"), rig.hand_f[1] + 6.0 + 1.2 * fl + rig.pose.ch("orbit_y"))
+        c = (rig.hand_f[0] + 11.0 + rig.pose.ch("orbit_x"), rig.hand_f[1] + 4.0 + 1.2 * fl + rig.pose.ch("orbit_y"))
         m = self.m("flame")
-        cv.lock((c[0] - 1.5 - rig.sway * 0.4, c[1] + 8.5 + fl), (c[0] + 3.0, c[1] + 3.5), (c[0], c[1] - 3.2), 0.4, 3.6,
-                m, 2, n=6, belly=1.4, grp=G_PROP)
-        cv.ellipse(c[0], c[1] - 0.8, 2.1, 2.5, m, 4)
+        s = rig.sway * 0.4
+        cv.lock((c[0] - 2.4 - s, c[1] + 11.5 + fl), (c[0] + 4.4, c[1] + 5.0), (c[0], c[1] - 2.6), 0.3, 4.4, m, 1, n=8,
+                belly=1.4, grp=G_PROP)
+        cv.lock((c[0] - 0.6 - s, c[1] + 7.0 + fl), (c[0] + 2.6, c[1] + 3.0), (c[0], c[1] - 2.6), 0.3, 3.2, m, 2, n=7, belly=0.9)
+        cv.ellipse(c[0], c[1] - 2.4, 2.3, 2.6, m, 4)
 
 
 def _ghost(pose: Pose, p: float) -> Pose:
@@ -117,18 +135,17 @@ register(
         home_scene="bamboo",
         figure=Yurei,
         materials=[
-            ramp("skin", [(150, 160, 204), (200, 210, 238), (234, 240, 252), (246, 249, 255), (255, 255, 255)]),
-            ramp("blush", [(170, 150, 220), (196, 170, 230), (214, 190, 240), (226, 208, 246), (238, 226, 250)]),
-            M("hair", (168, 196, 236)),
-            M("iris", (96, 214, 206)),
-            M("top", (238, 243, 255), value_span=0.2),
-            M("sleeve", (238, 243, 255), value_span=0.2),
-            M("trim", (150, 190, 236)),
-            M("obi", (110, 136, 200)),
-            M("cloth", (250, 250, 255), value_span=0.16),
-            M("legwear", (238, 243, 255)),
-            M("shoe", (238, 243, 255)),
-            M("bottom", (238, 243, 255)),
+            ramp("skin", [(140, 124, 190), (206, 200, 238), (240, 240, 254), (248, 249, 255), (255, 255, 255)]),
+            ramp("blush", [(190, 140, 214), (212, 160, 224), (226, 184, 234), (234, 202, 242), (238, 218, 246)]),
+            soft("hair", (208, 222, 252), (158, 166, 226), tip=(140, 226, 232), tip_shadow=(104, 164, 214)),
+            ramp("iris", [(28, 62, 110), (44, 122, 150), (92, 206, 204), (160, 242, 224), (234, 255, 248)]),
+            soft("top", (244, 246, 255), (198, 200, 236)),
+            soft("sleeve", (244, 246, 255), (198, 200, 236)),
+            soft("robe", (244, 246, 255), (198, 200, 236), tip=(122, 208, 232), tip_shadow=(98, 150, 214)),
+            soft("trim", (150, 172, 236), (108, 118, 200)),
+            soft("obi", (110, 116, 198), (76, 74, 156)),
+            soft("cloth", (255, 255, 255), (212, 208, 238)),
+            soft("lily", (240, 92, 128), (184, 46, 110)),
             M("flame", (110, 250, 226), emissive=True),
         ],
         motions={

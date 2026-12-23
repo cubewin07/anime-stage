@@ -9,7 +9,7 @@ from anime_stage.engine.cel import resolve, separation_lines
 from anime_stage.engine.figure import G_ARM_N, G_TORSO, Humanoid
 from anime_stage.engine.palette import Light, Material, MaterialTable
 from anime_stage.engine.pose import REST, keyed, mix
-from anime_stage.engine.raster import Canvas, bezier, sd_capsule, sd_circle, sd_poly, smin
+from anime_stage.engine.raster import Canvas, bezier, sd_capsule, sd_circle, sd_poly, smin, spline
 
 M = Material.from_base
 
@@ -164,3 +164,53 @@ def test_frame_cache_is_bounded_by_bytes() -> None:
     assert 9 in cache and 0 not in cache
     cache.get_or_build("huge", lambda: np.zeros(9000, dtype=np.uint8))
     assert len(cache) == 1 and "huge" in cache  # an oversized frame is still served
+
+
+def test_outlines_fill_like_polygons_at_any_size() -> None:
+    table = _table()
+    hair = table.id_of("hair")
+    pts = spline([(-20, 30), (0, 60), (20, 30), (0, 20)], closed=True)
+    assert len(pts) == 24 and pts[0] == (-20, 30)
+    for size in (24, 64, 200):
+        a, b = _canvas(size), _canvas(size)
+        a.shape(pts, hair, 2, form=1.0, bevel=8.0)
+        b.poly(pts, hair, 2)
+        off = np.abs(sd_poly(a.xs[None, :], a.ys[:, None], pts))[a.filled() != b.filled()]
+        assert off.size == 0 or off.max() < 0.5 * a.px  # same silhouette to within half a pixel
+        assert set(np.unique(a.tone[a.filled()])) > {2}  # and still gets form shading
+
+
+def test_fade_blends_a_material_into_its_tip_colour() -> None:
+    pink, blue = (255, 168, 206), (90, 120, 255)
+    table = MaterialTable.build([Material.soft("hair", pink, (200, 100, 160), tip=blue)])
+    hair = table.id_of("hair")
+
+    def rows(fade: bool) -> np.ndarray:
+        cv = _canvas(100)
+        cv.poly([(-20, 10), (20, 10), (20, 90), (-20, 90)], hair, 2)
+        if fade:
+            cv.fade(hair, 80, 20)
+        return resolve(cv, table)[:, 50, :3].astype(int)
+
+    plain, faded = rows(False), rows(True)
+    top, bottom = 30, 85  # sprite rows near the roots and near the tips
+    assert np.abs(faded[top] - plain[top]).max() <= 40
+    assert faded[bottom][2] > faded[bottom][0] and plain[bottom][0] > plain[bottom][2]
+
+
+def test_a_spent_draw_budget_holds_the_last_frame_only_briefly() -> None:
+    from anime_stage.engine.character import DRAW_BUDGET, DrawBudget, RenderState
+    from anime_stage.roster import get, make_character
+
+    defn = get("slime")
+    assert defn is not None
+    ch = make_character(defn)
+    asleep = RenderState(action="sleep", t=0.4)
+    try:
+        DRAW_BUDGET.begin_tick(0.0)
+        first = ch.render(RenderState())  # nothing to hold yet, so it is drawn regardless
+        held = [np.array_equal(ch.render(asleep), first) for _ in range(DrawBudget.MAX_HOLD + 1)]
+        assert held == [True] * DrawBudget.MAX_HOLD + [False]
+        assert not np.array_equal(ch.render(asleep, size=48), first)  # a resize never shows a wrong size
+    finally:
+        DRAW_BUDGET.begin_tick(None)

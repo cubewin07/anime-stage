@@ -1,6 +1,6 @@
 # anime-stage
 
-Full-screen 16-bit retro pixel-art animated anime characters designed for spare terminal panels (such as **Herdr** panes).
+Full-screen pixel-art anime chibis, softly shaded and fully animated, designed for spare terminal panels (such as **Herdr** panes).
 
 ![Four characters on the Sakura Twilight stage](docs/stage.png)
 
@@ -10,8 +10,8 @@ Launch it in an unused terminal pane, pick one or multiple retro pixel-art anime
 
 ## Features
 
-- **Procedural Cel-Shaded Characters:** Every character is drawn from smooth signed-distance shapes posed on a continuous skeleton, then resolved into crisp pixel art at exactly the size the terminal needs — no sprite sheets and no rescaling, so every character shares one pixel grid at any pane size. Hue-shifted material ramps, form shading and cast shadows that follow the scene's key light, coloured selective outlines, rim light, emissive glows, a ¾ view with anime eyes and expressions, and eased keyframe motion played on twos with breathing, blinking, weight shifts and trailing hair, tails, sleeves and scarves.
-- **Retro Kitty Pixel Grid + TrueColor Half-Block Fallback:** Automatically uses **Kitty Graphics Protocol** in **Herdr**, **Ghostty**, **Kitty**, and **WezTerm** (`--renderer auto`), rendering on a `320px` virtual pixel canvas with dynamic integer upscaling from the terminal's pixel size and zlib raw RGB transport (plus optional CRT scanlines via `c` / `--scanlines`), or falls back to 24-bit Unicode half-blocks (`▀`), where characters are redrawn natively for the coarser grid with simplified faces instead of being shrunk (`g` to toggle live).
+- **Procedural Cel-Shaded Characters:** Every character is drawn from smooth signed-distance shapes posed on a continuous skeleton, then resolved into crisp pixel art at exactly the size the terminal needs — no sprite sheets and no rescaling, so every character shares one pixel grid at any pane size. Big layered anime eyes with catchlights and lashes, hair drawn as pointed locks that fade into a second colour, frills, ribbons and pleats, hand-picked shadow colours, warm plum line work instead of black outlines, form shading and cast shadows that follow the scene's key light, rim light, emissive glows, expressive faces, and eased keyframe motion played on twos with breathing, blinking, weight shifts and trailing hair, tails, sleeves and scarves.
+- **Retro Kitty Pixel Grid + TrueColor Half-Block Fallback:** Automatically uses **Kitty Graphics Protocol** in **Herdr**, **Ghostty**, **Kitty**, and **WezTerm** (`--renderer auto`), rendering on a virtual pixel canvas of up to `640px` that always divides your pane by a whole number, so one drawn pixel is exactly 1×1, 2×2, 3×3 or 4×4 screen pixels and the art is never blurred, with zlib raw RGB transport (plus optional CRT scanlines via `c` / `--scanlines`), or falls back to 24-bit Unicode half-blocks (`▀`), where characters are redrawn natively for the coarser grid with simplified faces instead of being shrunk (`g` to toggle live).
 - **Interactive Multi-Select Picker:** Browse all 12 built-in and custom characters with scrolling, view personality traits and quirks, toggle as many as you want with `Space`, and watch a **live animated preview** cycling through quirks, signatures, and emotes before launching.
 - **Buddies:** By default the characters are calm companions in the spirit of Claude Code's `/buddy`: they hatch from an egg, rest beside your work, say something now and then, like being petted, and remember you. See [Buddies](#buddies).
 - **Personality AI, Relationships & Chatter:** In the lively feel (`f` or `--feel lively`), the characters roam the stage. Each has traits (`energy`, `sociability`, `playfulness`, `focus`, `shyness`), drifting needs, moods, pair-specific interactions (spars, tea time, concerts, chases, and more), and speech-bubble chatter (`t` to toggle), alongside jump/dash physics, afterimages, and world-space VFX across 10 actions.
@@ -27,7 +27,7 @@ Launch it in an unused terminal pane, pick one or multiple retro pixel-art anime
   - `mecha` — **Chibi Mecha**: Classic super-robot with golden V-fin, jet boosters & plasma beam saber
   - `slime` — **King Slime**: Classic RPG crystal-blue slime crowned with jeweled gold & sparkling bounce
   - `oni` — **Taiko Oni**: Horned festival taiko drummer in a happi coat with spinning drumsticks & shockwave rings
-  - `idol` — **Starlight Idol**: Twin-bun pop idol with star mic, spotlight & heart rain
+  - `idol` — **Starlight Idol**: Twin-tailed pop idol with star mic, spotlight & heart rain
   - `yurei` — **Lantern Yurei**: Shy floating ghost girl with a pale hitodama lantern & wisp swirl
   - `tengu` — **Crow Tengu**: Mountain tengu with crow wings, leaf fan & feather storm
   - `ninja` — **Shadow Ninja**: Scarf shinobi with twin kunai & smoke-bomb blitz
@@ -198,13 +198,13 @@ Characters are code, not bitmaps. The pipeline lives in `src/anime_stage/engine/
 
 | Module | Role |
 |---|---|
-| `raster.py` | Signed-distance shapes (ellipses, tapered capsules, polygons, ribbons) point-sampled onto an indexed canvas of material, tone and part-group buffers, with form shading and cast shadows |
-| `cel.py` | Resolves the indexed canvas to RGBA: key-light rim, separation lines between overlapping parts, ambient tint, coloured outline and glow |
+| `raster.py` | Smooth shapes (splines, ellipses, tapered capsules, ribbons) point-sampled onto an indexed canvas of material, tone and part-group buffers, with form shading, cast shadows and two-colour fades |
+| `cel.py` | Resolves the indexed canvas to RGBA: key-light rim, separation lines between overlapping parts, colour fades, ambient tint, coloured outline and glow |
 | `pose.py` / `motion.py` | Continuous joint-angle poses, eased keyframes and the shared motion library (idle, walk, dash, jump, dance, wave, sleep, …) |
-| `figure.py` | The chibi `Humanoid`: skeleton solve with ground contact, body, face and expressions, plus a hair and accessory toolkit |
-| `character.py` | Binds a figure, its materials and its motions, and caches finished frames |
+| `figure.py` | The chibi `Humanoid`: skeleton solve with ground contact, body, face and expressions, plus a hair (fringe, locks, tresses), clothing and accessory toolkit |
+| `character.py` | Binds a figure, its materials and its motions, and caches finished frames; in the live app it also caps how much new drawing one tick may do, so a big cast never stalls the animation |
 
-Each file in `src/anime_stage/roster/` subclasses `Humanoid` (or draws its own body, like the slime and the dragon), overrides the hooks it needs (`hair_front`, `outfit`, `headwear`, `held`, …), adds its signature motions and registers a `CharacterDef`.
+Each file in `src/anime_stage/roster/` subclasses `Humanoid` (or draws its own body, like the slime and the dragon), overrides the hooks it needs (`hair_back`, `hair_front`, `outfit`, `lower_garment`, `collar`, `headwear`, `held`, …), adds its signature motions and registers a `CharacterDef`.
 
 Render a contact sheet of every action while you work on a character:
 

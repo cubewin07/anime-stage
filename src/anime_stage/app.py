@@ -16,6 +16,7 @@ from anime_stage.characters import (
     update_agent_interactions,
 )
 from anime_stage.companion import Companion
+from anime_stage.engine.character import DRAW_BUDGET
 from anime_stage.layouts import chatter_overlays, render_grid_frame, render_stage_frame
 from anime_stage.memory import BuddyMemory
 from anime_stage.particles import ParticleSystem
@@ -41,6 +42,15 @@ Renderer = Union[KittyGraphicsRenderer, HalfBlockRenderer]
 def _make_renderer(mode: str, scanlines: bool = False) -> Renderer:
     resolved = detect_renderer_mode(mode)
     return KittyGraphicsRenderer(crt_scanlines=scanlines) if resolved == "kitty" else HalfBlockRenderer()
+
+
+@contextmanager
+def _uncapped_after() -> Iterator[None]:
+    """Lift the live loop's drawing cap again when it ends."""
+    try:
+        yield
+    finally:
+        DRAW_BUDGET.begin_tick(None)
 
 
 @contextmanager
@@ -137,7 +147,7 @@ def run_stage(
 
     companion = companion or Companion(enabled=False)
     buddies = buddies or BuddySession(BuddyMemory.load())
-    with companion, _saving(buddies.memory), TerminalSession(clear_kitty=True) as session:
+    with companion, _saving(buddies.memory), _uncapped_after(), TerminalSession(clear_kitty=True) as session:
         if open_picker_first:
             picked = run_picker(
                 session,
@@ -200,6 +210,7 @@ def run_stage(
 
             cols, rows = get_size()
             px_w, px_h = renderer.preferred_canvas_size(cols, rows)
+            DRAW_BUDGET.begin_tick(frame_interval * 0.4)
 
             if current_mode == "stage":
                 companion.update(agents, [stage_particles] * len(agents), raw_dt)
@@ -273,6 +284,7 @@ def run_stage(
             if key in ("q", "ESC", "CTRL_C"):
                 return 0
             elif key == "p":
+                DRAW_BUDGET.begin_tick(None)
                 picked = run_picker(
                     session,
                     renderer,

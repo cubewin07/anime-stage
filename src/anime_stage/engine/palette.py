@@ -17,6 +17,7 @@ EMPTY = 0
 FIRST_MATERIAL = 1
 
 INK_RGB: RGB = (24, 16, 38)
+LINE_RGB: RGB = (72, 20, 74)  # line work leans towards this plum, never black
 
 
 def _clamp01(v: float) -> float:
@@ -77,6 +78,22 @@ class Material:
     name: str
     ramp: np.ndarray
     emissive: bool = False
+    tip: Optional[np.ndarray] = None  # ramp this material fades into (hair ends, hems)
+
+    @classmethod
+    def soft(cls, name: str, base: RGB, shadow: RGB, tip: Optional[RGB] = None,
+             tip_shadow: Optional[RGB] = None, shine: Optional[RGB] = None, line: Optional[RGB] = None) -> "Material":
+        """An illustrator's ramp: chosen base and shadow colours, line work in a dark plum of
+        the same hue instead of black, and a highlight that stays coloured."""
+        def steps(b: RGB, s: RGB) -> np.ndarray:
+            ln = line if line is not None else blend(s, LINE_RGB, 0.52)
+            hi = shine if shine is not None else blend(b, (255, 255, 255), 0.62)
+            return np.array([ln, s, b, blend(b, hi, 0.42), hi], dtype=np.uint8)
+
+        end = None
+        if tip is not None:
+            end = steps(tip, tip_shadow if tip_shadow is not None else blend(tip, shadow, 0.55))
+        return cls(name=name, ramp=steps(base, shadow), tip=end)
 
     @classmethod
     def from_base(cls, name: str, base: RGB, emissive: bool = False, **ramp_kw: float) -> "Material":
@@ -94,20 +111,20 @@ class Material:
 
 # Materials every table provides so shared parts can always reference them.
 STANDARD_MATERIALS: Tuple[Material, ...] = (
-    Material.from_ramp("ink", [(14, 8, 26), (24, 16, 38), (36, 26, 54), (52, 40, 74), (70, 56, 96)]),
+    Material.from_ramp("ink", [(30, 14, 40), (52, 26, 58), (72, 40, 76), (96, 60, 98), (126, 88, 126)]),
     Material.from_ramp(
-        "white", [(170, 176, 214), (206, 210, 236), (236, 238, 250), (250, 250, 255), (255, 255, 255)]
+        "white", [(150, 136, 188), (206, 200, 232), (236, 234, 250), (252, 250, 255), (255, 255, 255)]
     ),
     # Anime skin: shadows stay warm and rosy instead of drifting grey.
     Material.from_ramp(
-        "skin", [(196, 120, 128), (240, 178, 160), (255, 224, 200), (255, 238, 222), (255, 250, 244)]
+        "skin", [(176, 92, 104), (246, 190, 178), (255, 229, 214), (255, 240, 230), (255, 250, 245)]
     ),
     Material.from_ramp(
-        "blush", [(226, 110, 128), (244, 132, 148), (255, 150, 160), (255, 178, 176), (255, 204, 196)]
+        "blush", [(232, 112, 124), (246, 142, 150), (255, 172, 170), (255, 196, 188), (255, 212, 200)]
     ),
     Material.from_base("tear", (150, 210, 255)),
     Material.from_base("anger", (230, 50, 60)),
-    Material.from_base("mouth", (196, 70, 98)),
+    Material.from_ramp("mouth", [(120, 36, 62), (168, 60, 82), (214, 92, 108), (250, 140, 146), (255, 190, 186)]),
     Material.from_ramp(
         "glow", [(255, 210, 120), (255, 232, 160), (255, 246, 200), (255, 252, 232), (255, 255, 255)], emissive=True
     ),
@@ -156,6 +173,14 @@ class MaterialTable:
         lut = np.zeros((256, RAMP_STEPS, 3), dtype=np.uint8)
         for i, m in enumerate(self.materials):
             lut[i + FIRST_MATERIAL] = m.ramp
+        return lut
+
+    def tip_lut(self) -> np.ndarray:
+        """Like `lut`, with the ramps that fading materials end in."""
+        lut = self.lut()
+        for i, m in enumerate(self.materials):
+            if m.tip is not None:
+                lut[i + FIRST_MATERIAL] = m.tip
         return lut
 
     def emissive_mask(self) -> np.ndarray:

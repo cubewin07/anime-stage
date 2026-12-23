@@ -7,59 +7,85 @@ import math
 from anime_stage.engine import motion as mo
 from anime_stage.engine.figure import G_PROP, Humanoid, Rig
 from anime_stage.engine.pose import REST, Pose, keyed, wave
-from anime_stage.engine.raster import Canvas, Point
-from anime_stage.roster import M, CharacterDef, Traits, register
+from anime_stage.engine.raster import Canvas, Point, quad
+from anime_stage.roster import M, CharacterDef, Traits, ramp, register, soft
 
 
 class Kitsune(Humanoid):
     lower = "skirt"
-    skirt_len = 25.0
-    skirt_flare = 10.0
-    sleeve_drop = 9.5
+    skirt_len = 17.0
+    skirt_flare = 10.5
+    sleeve_drop = 10.0
     sleeve_trim = "trim"
     eye_slant = 0.25
     default_expression = "happy"
+    fringe_line = (
+        (-21.0, 4.0), (-18.5, -6.0), (-14.0, 7.0), (-11.0, 1.5), (-5.0, 10.0), (-2.5, -1.0),
+        (2.5, 10.5), (9.0, 1.5), (13.5, 7.0), (18.5, -6.0), (21.0, 4.0),
+    )
 
     def leg_materials(self, far: bool):
         return ("legwear", "legwear", "shoe")
 
     def back(self, cv: Canvas, rig: Rig) -> None:
-        self.fluffy_tail(cv, rig, "fur", "cream", wag=rig.pose.ch("wag") * 4.0)
+        self.fluffy_tail(cv, rig, "fur", length=37.0, fat=9.6, wag=rig.pose.ch("wag") * 3.0)
 
     def hair_back(self, cv: Canvas, rig: Rig) -> None:
-        self.back_hair_long(cv, rig, length=36.0, width=22.0, n=7)
+        y = rig.head.oy
+        cv.fade(self.m("hair"), y - 12.0, y - 46.0)
+        self.mane(cv, rig, length=45.0, top=20.5, mid=24.5, bottom=17.5, tips=7, depth=9.0)
+
+    def hair_front(self, cv: Canvas, rig: Rig) -> None:
+        self.fringe(cv, rig)
+        self.side_locks(cv, rig, length=29.0, width=5.4)
+        self.ahoge(cv, rig, x=0.0, size=7.0, lean=1.0)
 
     def lower_garment(self, cv: Canvas, rig: Rig) -> None:
-        self.skirt(cv, rig, self.skirt_len, self.skirt_flare, pleats=5, waist_v=11.0)
+        self.skirt(cv, rig, self.skirt_len, self.skirt_flare, pleats=6, waist_v=9.4)
 
     def outfit(self, cv: Canvas, rig: Rig) -> None:
         self.collar_cross(cv, rig, "trim")
-        self.band(cv, rig, 9.6, 12.6, "trim", 3)  # hakama waistband
-        knot = rig.torso.pt(-1.5, 10.6)
-        self.bow(cv, knot, 2.6, "trim", shade=2)
+        self.band(cv, rig, 7.8, 10.6, "trim", 2)  # hakama waistband
+        self.bow(cv, rig.torso.pt(0.6, 9.0), 3.4, "trim", tails=8.0)
 
     def headwear(self, cv: Canvas, rig: Rig) -> None:
-        self.animal_ears(cv, rig, "fur", "cream", twitch=rig.pose.ch("ear"))
+        self.animal_ears(cv, rig, "ear", "cream", twitch=rig.pose.ch("ear"), fluff="cream")
+        # Shrine bell on a red cord, tied into the side lock.
+        c = rig.head.pt(-19.6 + rig.fx * 0.35, -3.0)
+        self.bow(cv, c, 3.6, "trim", rot=0.12, tails=7.0)
+        b = (c[0] + rig.sway * 0.2, c[1] - 2.2)
+        cv.ellipse(b[0], b[1], 1.5, 1.5, self.m("bell"), 2, grp=G_PROP, form=1.0, bevel=1.0, hi=0.4)
 
     def held(self, cv: Canvas, rig: Rig, name: str, hand: Point, ang: float, far: bool) -> None:
         if name == "fan":
             a0 = rig.pose.ch("fan", 0.0)
-            pts = [hand]
-            for i in range(8):
-                a = a0 - 1.05 + 2.1 * i / 7.0
-                pts.append((hand[0] + math.sin(a) * 9.5, hand[1] + math.cos(a) * 9.5))
-            m = self.m("top")
-            cv.poly(pts, m, 3, r=0.4, grp=G_PROP, cast=1.0)
-            for i in (1, 3, 5):
-                a = a0 - 1.05 + 2.1 * (i + 0.5) / 7.0
-                tip = (hand[0] + math.sin(a) * 9.0, hand[1] + math.cos(a) * 9.0)
-                cv.stroke([hand, tip], self.m("trim"), 2, width=1.0, only=m)
-            cv.dot(hand[0], hand[1], self.m("trim"), 1, r=1.0)
+            R = 12.5
+            m = self.m("paper")
+            n = 7
+            rim: list = []
+            for i in range(n):
+                a, b = (a0 - 1.10 + 2.2 * k / n for k in (i, i + 1))
+                mid = 0.5 * (a + b)
+                rim += quad((hand[0] + math.sin(a) * R, hand[1] + math.cos(a) * R),
+                            (hand[0] + math.sin(mid) * R * 1.07, hand[1] + math.cos(mid) * R * 1.07),
+                            (hand[0] + math.sin(b) * R, hand[1] + math.cos(b) * R), 3)
+            rim.append((hand[0] + math.sin(a0 + 1.10) * R, hand[1] + math.cos(a0 + 1.10) * R))
+            cv.shape([hand] + rim, m, 2, grp=G_PROP, cast=1.0)
+            sun = (hand[0] + math.sin(a0) * R * 0.66, hand[1] + math.cos(a0) * R * 0.66)
+            cv.ellipse(sun[0], sun[1], 2.9, 2.9, self.m("trim"), 2, only=m)
+            for i in range(1, n):
+                a = a0 - 1.10 + 2.2 * i / n
+                p = (hand[0] + math.sin(a) * R, hand[1] + math.cos(a) * R)
+                cv.tone_curve(hand, ((hand[0] + p[0]) / 2, (hand[1] + p[1]) / 2), p, -1, grps=G_PROP)
+            cv.stroke(rim, self.m("trim"), 2, width=0.9, grp=G_PROP)
+            self.grip(cv, hand)
         elif name == "foxfire":
-            c = (hand[0], hand[1] + 5.5)
-            cv.lock((c[0], c[1] + 5.0), (c[0] + 2.2, c[1] + 1.0), (c[0], c[1] - 2.6), 0.4, 2.2,
-                    self.m("flame"), 2, n=5, belly=1.2, grp=G_PROP)
-            cv.ellipse(c[0], c[1] - 0.8, 1.2, 1.5, self.m("flame"), 4)
+            c = (hand[0], hand[1] + 6.5)
+            f = self.m("flame")
+            cv.lock((c[0] - rig.sway * 0.4, c[1] + 8.0), (c[0] + 2.8, c[1] + 2.2), (c[0], c[1] - 2.8), 0.3, 2.8, f, 1, n=6,
+                    belly=1.4, grp=G_PROP)
+            cv.lock((c[0], c[1] + 4.0), (c[0] + 1.4, c[1] + 1.0), (c[0], c[1] - 2.2), 0.3, 1.8, f, 3, n=6, belly=0.8)
+            cv.ellipse(c[0], c[1] - 1.4, 1.1, 1.3, f, 4)
 
 
 def _idle(pose: Pose, p: float) -> Pose:
@@ -113,16 +139,19 @@ register(
         home_scene="sakura",
         figure=Kitsune,
         materials=[
-            M("hair", (255, 170, 204)),
-            M("iris", (255, 170, 44)),
-            M("fur", (255, 142, 62)),
-            M("cream", (255, 240, 220), value_span=0.2),
-            M("top", (250, 247, 255), value_span=0.16),
-            M("sleeve", (250, 247, 255), value_span=0.16),
-            M("trim", (222, 48, 78)),
-            M("bottom", (206, 38, 70)),
-            M("legwear", (250, 247, 255), value_span=0.16),
-            M("shoe", (196, 60, 76)),
+            soft("hair", (255, 190, 208), (232, 138, 178), tip=(206, 176, 250), tip_shadow=(160, 128, 220)),
+            ramp("iris", [(122, 34, 44), (196, 70, 40), (248, 142, 44), (255, 200, 84), (255, 240, 170)]),
+            soft("fur", (255, 178, 104), (236, 126, 84), tip=(255, 246, 232), tip_shadow=(240, 208, 206)),
+            soft("ear", (255, 178, 104), (236, 126, 84)),
+            soft("cream", (255, 240, 226), (244, 202, 196)),
+            soft("top", (255, 252, 252), (222, 208, 234)),
+            soft("sleeve", (255, 252, 252), (222, 208, 234)),
+            soft("paper", (255, 250, 240), (234, 212, 216)),
+            soft("trim", (232, 70, 88), (178, 38, 78)),
+            soft("bottom", (228, 62, 84), (172, 34, 76)),
+            soft("legwear", (255, 250, 250), (218, 204, 230)),
+            soft("shoe", (206, 58, 74), (142, 32, 66)),
+            soft("bell", (255, 214, 110), (226, 156, 72)),
             M("flame", (120, 236, 255), emissive=True),
         ],
         motions={

@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import fcntl
 import io
+import math
 import os
 import select
 import shutil
@@ -387,11 +388,12 @@ class HalfBlockRenderer:
 
 
 class KittyGraphicsRenderer:
-    """16-bit retro Kitty Graphics Protocol renderer (Herdr / Ghostty / Kitty / WezTerm).
+    """Pixel-art Kitty Graphics Protocol renderer (Herdr / Ghostty / Kitty / WezTerm).
 
-    Frames are rendered on a small virtual canvas (``retro_max_dim`` on the longest
-    side), upscaled by an integer NEAREST factor chosen from the real pane pixel
-    size, then transmitted as zlib-compressed raw RGB (``f=24,o=z``) or, optionally,
+    Frames are rendered on a virtual canvas that divides the real pane size by a whole
+    number, as finely as fits in ``retro_max_dim`` on the longest side, so one drawn pixel
+    is always exactly 1x1, 2x2, 3x3 or 4x4 screen pixels and the terminal never has to
+    resample the art. The frame is upscaled NEAREST by that factor, then transmitted as zlib-compressed raw RGB (``f=24,o=z``) or, optionally,
     PNG (``f=100``). Unchanged frames are not re-transmitted.
     """
 
@@ -408,7 +410,7 @@ class KittyGraphicsRenderer:
 
     def __init__(
         self,
-        retro_max_dim: int = 320,
+        retro_max_dim: int = 640,
         pixel_scale: Optional[int] = None,
         crt_scanlines: bool = False,
         max_dim: Optional[int] = None,
@@ -433,9 +435,15 @@ class KittyGraphicsRenderer:
         self._auto_scale: int = self.DEFAULT_SCALE
 
     def preferred_canvas_size(self, cols: int, rows: int) -> Tuple[int, int]:
-        """Compute retro pixel virtual canvas matching terminal pixel aspect ratio."""
+        """Virtual canvas size: the pane's own pixels divided by a whole number."""
         xpx, ypx = get_pixel_size()
-        if xpx <= 0 or ypx <= 0:
+        if xpx > 0 and ypx > 0:
+            longest = max(xpx, ypx)
+            scale = self.pixel_scale or max(1, math.ceil(longest / self.retro_max_dim))
+            if scale <= self.MAX_SCALE and longest / scale <= self.retro_max_dim:
+                # Rounded up: the overhanging pixels are cut off again by `_fit_to_pane`.
+                return max(64, -(-xpx // scale)), max(64, -(-ypx // scale))
+        else:
             xpx = max(20, cols)
             ypx = max(16, rows * 2)
 
@@ -486,9 +494,9 @@ class KittyGraphicsRenderer:
         """NEAREST integer upscale with optional CRT scanlines (works at any factor)."""
         if scale > 1:
             h, w, _ = frame.shape
-            scaled = np.ascontiguousarray(
-                np.broadcast_to(frame[:, None, :, None, :], (h, scale, w, scale, 3))
-            ).reshape(h * scale, w * scale, 3)
+            wide = np.empty((h, w, scale, 3), dtype=np.uint8)
+            wide[:] = frame[:, :, None, :]
+            scaled = np.repeat(wide.reshape(h, w * scale, 3), scale, axis=0)
             if self.crt_scanlines:
                 # Darken the last sub-row of every source pixel row.
                 rows_sl = scaled[scale - 1 :: scale]
@@ -503,6 +511,15 @@ class KittyGraphicsRenderer:
             )
             return scaled
         return frame
+
+    @staticmethod
+    def _fit_to_pane(scaled: np.ndarray, scale: int) -> np.ndarray:
+        """Cut an image that overhangs the pane by less than one drawn pixel to its exact size."""
+        xpx, ypx = get_pixel_size()
+        h, w, _ = scaled.shape
+        if 0 <= w - xpx < scale and 0 <= h - ypx < scale:
+            return scaled[:ypx, :xpx]
+        return scaled
 
     def _encode(self, scaled: np.ndarray) -> Tuple[str, str]:
         """Return (header_fields, base64 payload) for the upscaled RGB image."""
@@ -556,7 +573,7 @@ class KittyGraphicsRenderer:
         )
 
         if not unchanged:
-            header, b64 = self._encode(self.upscale(frame, scale))
+            header, b64 = self._encode(self._fit_to_pane(self.upscale(frame, scale), scale))
             # Transmit image id=1 placement p=1 below all (cols, rows) cells.
             out.append("\x1b[1;1H")
             chunk_size = self.CHUNK_SIZE

@@ -137,10 +137,12 @@ def resolve(
     view[..., 3] = np.where(filled, 255, 0)
 
     amb = np.array(light.ambient, dtype=np.float32) / 255.0
+    if cv.fades:
+        _apply_fades(view, cv, win, table, mat, tone, amb)
     k = max(0.0, min(1.0, light.rim_strength)) * 0.6
     if k > 0.0 and rim.any():
         key = np.array(light.key, dtype=np.float32)
-        base = lut[mat[rim], tone[rim]].astype(np.float32) * amb
+        base = view[rim, :3].astype(np.float32)
         view[rim, :3] = np.clip(base + (key - base) * k, 0, 255).astype(np.uint8)
 
     if glow and is_emissive.any():
@@ -164,6 +166,30 @@ def resolve(
             view[ring, :3] = np.clip(ol, 0, 255).astype(np.uint8)
             view[ring, 3] = 255
     return out
+
+
+_TIP_CACHE: Dict[int, Tuple[MaterialTable, np.ndarray]] = {}
+_FADE_STEPS = 9  # colour steps in a fade: enough to look smooth, few enough to stay pixel art
+
+
+def _apply_fades(view: np.ndarray, cv: Canvas, win: Tuple[slice, slice], table: MaterialTable, mat: np.ndarray,
+                 tone: np.ndarray, amb: np.ndarray) -> None:
+    """Shift fading materials towards their tip colour, row by row."""
+    hit = _TIP_CACHE.get(id(table))
+    if hit is None or hit[0] is not table:
+        if len(_TIP_CACHE) > 64:
+            _TIP_CACHE.clear()
+        hit = _TIP_CACHE[id(table)] = (table, table.tip_lut())
+    tips = hit[1]
+    ys = cv.ys[win[0]]
+    for m, (y0, y1) in cv.fades.items():
+        r, c = np.nonzero(mat == m)
+        if r.size == 0:
+            continue
+        g = np.clip((ys - y0) / ((y1 - y0) or 1e-6), 0.0, 1.0)
+        g = np.round(g * g * (3.0 - 2.0 * g) * _FADE_STEPS) / _FADE_STEPS
+        k = g[r][:, None]
+        view[r, c, :3] = np.clip(view[r, c, :3] * (1.0 - k) + tips[m, tone[r, c]] * amb * k, 0, 255).astype(np.uint8)
 
 
 def _add_glow(out: np.ndarray, lut: np.ndarray, mat: np.ndarray, is_emissive: np.ndarray,
