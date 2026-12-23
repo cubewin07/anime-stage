@@ -313,6 +313,9 @@ class BuddySession:
 
     def _observe(self, events: Sequence[SessionEvent], agents: Sequence[CharacterAgent], pulse: bool) -> None:
         """React to the Claude Code session."""
+        kinds = set() if pulse else {e.kind for e in events}
+        if "commit" in kinds:
+            self.reacted("commit")  # counts, whether or not anybody comments on it
         if not self._may_speak() or any(m.hatching for m in self.minds):
             return
         for event in events:
@@ -321,9 +324,6 @@ class BuddySession:
                     self._session_at = self.tick + self.SESSION_GAP
                     self._speak(mind, "called")
                     return
-        kinds = set() if pulse else {e.kind for e in events}
-        if "commit" in kinds:
-            self.reacted("commit")
         if self.tick < self._session_at or any(m.speaking(self.tick) for m in self.minds):
             return
         for kind, chance, face in _SESSION:

@@ -477,6 +477,18 @@ def test_with_pulse_the_transcript_only_calls_names(tmp_path: Path) -> None:
     assert stage.speaking[0].profile.nickname == "Mochi" and stage.speaking[0].text in lines("slime", "called")
 
 
+def test_commits_count_even_if_nobody_comments(tmp_path: Path) -> None:
+    stage = Stage(tmp_path, "witch")
+    stage.run(20)
+    before = stage.minds[0].record.friendship
+    stage.watcher.events = [SessionEvent("commit"), SessionEvent("prompt", "thanks, stella")]
+    stage.run(2)
+    stage.session.handle_key("m", stage.agents)
+    stage.watcher.events = [SessionEvent("commit")]
+    stage.run(2)
+    assert stage.minds[0].record.friendship == before + 4
+
+
 def test_names_are_whole_words() -> None:
     assert mentions("Hi MOCHI!", "Mochi") and mentions("mochi", "Mochi")
     assert not mentions("mochiko", "Mochi") and not mentions("anything", "")
