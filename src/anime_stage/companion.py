@@ -158,6 +158,12 @@ def _repo_name(event: Event) -> str:
     return _printable(repo.rsplit("/", 1)[-1], 24)
 
 
+def _is_repeat(event: Event) -> bool:
+    """Whether the event restates what was already known, such as a CI status that is still
+    the same. Versions of Pulse mark this as "refresh" or as "heartbeat"."""
+    return bool(event.data.get("refresh") or event.data.get("heartbeat"))
+
+
 class Feed:
     """Receives events in a thread, so that drawing never waits for Pulse."""
 
@@ -210,6 +216,9 @@ class Companion:
         self._rng = rng or random.Random()
         self._clock = clock
         self._make_feed = feed
+        # Set by the buddy feel: other words for a line of LINES, and what to do about a reaction.
+        self.voice: Optional[Callable[[CharacterAgent, str], Optional[str]]] = None
+        self.on_reaction: Optional[Callable[[str], None]] = None
         self._feed: Any = None
         self._forget()
         self._priority = 0
@@ -284,7 +293,7 @@ class Companion:
                 # Only the event has the name. Whether the agent waits is up to the state, which
                 # follows right after: Pulse ignores events that arrive too late, and so must we.
                 self._waiting_repos[session] = _repo_name(event)
-        elif event.topic in _REACTIONS and not event.replay and not event.data.get("refresh"):
+        elif event.topic in _REACTIONS and not event.replay and not _is_repeat(event):
             switch, reaction = _REACTIONS[event.topic]
             return reaction if self.config.react[switch] else None
         return None
@@ -445,6 +454,8 @@ class Companion:
                 self._last_run.clear()
             self._last_run[key] = reaction == "pass"
 
+        if self.on_reaction is not None:
+            self.on_reaction(reaction)
         self._priority, self._busy = priority, duration
         self._say(speaker, line, repo or "Your agent", max(3.0, duration))
         return True
@@ -471,6 +482,9 @@ class Companion:
 
     def _say(self, agent: CharacterAgent, line: str, repo: str, duration: float) -> None:
         lines = self.config.lines[line]
+        if self.voice is not None and lines == LINES[line]:  # your own lines come first
+            text = self.voice(agent, line)
+            lines = (text,) if text else lines
         if lines and not self._focus:
             agent.say(self._rng.choice(lines).replace("{repo}", repo), duration)
 

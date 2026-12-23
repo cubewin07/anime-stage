@@ -161,6 +161,7 @@ def test_replayed_and_repeated_events_are_not_news() -> None:
     before = stage.actions
     stage.event("dev/test/fail", replay=True)
     stage.event("dev/ci/fail", refresh=True)
+    stage.event("dev/ci/fail", heartbeat=True)
     stage.event("dev/something/new")
     assert stage.actions == before
 

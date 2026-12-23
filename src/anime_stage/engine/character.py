@@ -27,6 +27,7 @@ class RenderState:
 
     action: str = "idle"
     t: float = 0.0
+    pose_t: Optional[float] = None  # time of looping motions if it differs from t (blinks use t)
     progress: float = 0.0
     expression: Optional[str] = None  # overrides the motion's default face
     sway: int = 0  # secondary-motion sway (-2..2), e.g. from horizontal velocity
@@ -107,7 +108,8 @@ class Character:
             step = min(7, int(max(0.0, min(0.999, state.progress)) * 8))
             pose, mkey = mo.landed(step / 7.0), ("land", step)
         else:
-            idx, pose = motion.sample(state.t, state.progress)
+            pose_t = state.t if state.pose_t is None else state.pose_t
+            idx, pose = motion.sample(pose_t, state.progress)
             mkey = (state.action if state.action in self.motions else "idle", idx)
         sway = max(-2, min(2, int(state.sway)))
         if sway:

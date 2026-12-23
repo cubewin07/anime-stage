@@ -8,6 +8,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 
 from anime_stage.characters import AFTERIMAGE_TINTS, CharacterAgent, CharacterSpec
+from anime_stage.engine.egg import render_egg
 from anime_stage.engine.palette import NEUTRAL_LIGHT, Light
 from anime_stage.particles import ParticleSystem
 from anime_stage.scenes import SCENES, draw_foreground, render_backdrop, render_scene
@@ -17,6 +18,7 @@ from anime_stage.sprites import (
     cover_crop_resize,
     draw_emote,
     draw_speech_bubble_icon,
+    resting_bounds,
 )
 
 _STATELESS_GRID_ACTIONS = ("dance", "signature", "jump", "walk", "wave")
@@ -82,6 +84,41 @@ def compute_grid_dimensions(count: int, width: int, height: int) -> Tuple[int, i
     return best_rc
 
 
+def _record_boxes(
+    agent: CharacterAgent, cx: int, foot_y: int, sw: int, sh: int, width: int, height: int
+) -> None:
+    """Note where the resting figure is, for bubbles and names. Jumps and poses do not move it."""
+    left, right, top = resting_bounds(agent.spec.id) if agent.spec.kind == "builtin" else (0.0, 1.0, 0.0)
+    if agent.facing < 0:
+        left, right = 1.0 - right, 1.0 - left
+    x0, y0 = cx - sw // 2, foot_y - sh + 1
+    agent.sprite_box = (
+        max(0, min(width - 1, int(x0 + left * sw))),
+        max(0, min(height - 1, int(y0 + top * sh))),
+        max(1, min(width, int(math.ceil(x0 + right * sw)))),
+        max(1, min(height, foot_y + 1)),
+    )
+    agent.region_box = (0, 0, width, height)
+
+
+def _render_egg_into_canvas(
+    canvas: np.ndarray, agent: CharacterAgent, sprite_h: int, horizon_y: int, floor_span: int, light: Light
+) -> None:
+    from anime_stage import roster
+
+    height, width, _ = canvas.shape
+    defn = roster.get(agent.spec.id)
+    egg = render_egg(defn.accent if defn is not None else (255, 220, 140), sprite_h, agent.egg or 0.0, light)
+    sh, sw = egg.shape[:2]
+    cx = int(round(agent.x * width))
+    foot_y = min(height - 2, horizon_y + int(round(agent.depth * floor_span)))
+    agent.ground_y_norm = foot_y / max(1, height)
+    _draw_ground_shadow(canvas, cx, min(height - 1, foot_y + 1), max(2, sh // 5), max(1, sh // 22))
+    alpha_blit(canvas, egg, cx - sw // 2, foot_y - sh + 1)
+    _record_boxes(agent, cx, foot_y, sw, sh, width, height)
+    agent.bubble_px = None
+
+
 def _render_agent_into_canvas(
     canvas: np.ndarray,
     agent: CharacterAgent,
@@ -104,11 +141,15 @@ def _render_agent_into_canvas(
         if agent.spec.kind == "builtin"
         else raw_h
     )
+    if agent.egg is not None:
+        _render_egg_into_canvas(canvas, agent, sprite_h, horizon_y, floor_span, light)
+        return
     special_amt = min(1.0, agent.special_timer / 1.6) if agent.special_timer > 0 else 0.0
 
     sprite = agent.spec.render_sprite(
         target_h=sprite_h,
         t=t + agent.phase,
+        pose_t=agent.pose_time(t + agent.phase),
         walking=agent.walking,
         special=special_amt,
         facing=agent.facing,
@@ -147,6 +188,7 @@ def _render_agent_into_canvas(
     top_y = foot_y - lift_px - sh + 1
     left_x = cx - sw // 2
     alpha_blit(canvas, sprite, left_x, top_y)
+    _record_boxes(agent, cx, foot_y, sw, sh, width, height)
     # Head-top anchor (canvas px) for chatter bubbles; sprites leave ~20% headroom.
     agent.bubble_px = (cx, max(0, top_y + sh // 5))
 
@@ -246,6 +288,9 @@ def render_grid_frame(
             if spec.kind == "custom":
                 raw = spec.sample_custom_frame(local_t)
                 panel = cover_crop_resize(raw, cell_w, cell_h)
+                if panel_agents is not None and cur_idx < len(panel_agents):
+                    # The clip fills its panel, so names and bubbles go to the panel's edges.
+                    panel_agents[cur_idx].sprite_box = panel_agents[cur_idx].region_box = (x0, y0, x1, y1)
             else:
                 panel_scene = spec.default_scene if count > 1 else scene_id
                 panel = render_backdrop(panel_scene, cell_h, cell_w, local_t)
@@ -266,6 +311,10 @@ def render_grid_frame(
                     _render_agent_into_canvas(
                         panel, p_agent, desired_h, horizon_y, 2, cell_w, cell_h, t, light=light
                     )
+                    if p_agent.sprite_box is not None:  # from the panel to the whole canvas
+                        bx0, by0, bx1, by1 = p_agent.sprite_box
+                        p_agent.sprite_box = (bx0 + x0, by0 + y0, bx1 + x0, by1 + y0)
+                    p_agent.region_box = (x0, y0, x1, y1)
                     draw_foreground(panel_scene, panel, local_t)
                     if p_part is not None:
                         p_part.render(panel, layer="fg")
