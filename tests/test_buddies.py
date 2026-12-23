@@ -283,6 +283,25 @@ def test_strangers_hatch_once(tmp_path: Path) -> None:
     assert not any(m.hatching for m in stage.minds)
 
 
+def test_an_interrupted_egg_hatches_next_time(tmp_path: Path) -> None:
+    stage = Stage(tmp_path, "witch", known=False)
+    stage.run(HATCH_TICKS * TICK_S / 2)
+    stage.memory.save()
+    specs = [a.spec for a in stage.agents]
+
+    def hatches(hatch: bool = True) -> bool:
+        memory = BuddyMemory.load(stage.memory.path, stage.memory.clock)
+        session = BuddySession(memory, hatch=hatch, owner="test")
+        session.cast(specs, 0)
+        memory.save()
+        return session.minds[0].hatching
+
+    assert hatches(), "you left before it was out"
+    stage.run(HATCH_TICKS * TICK_S)
+    stage.memory.save()
+    assert not hatches()
+
+
 def test_egg_wobbles_cracks_and_glows() -> None:
     accent = roster.get("oni").accent
     eggs = [render_egg(accent, 96, p) for p in (0.0, 0.2, 0.7, 1.0)]

@@ -42,6 +42,7 @@ class BuddyRecord:
     friendship: int = 0
     day: int = 0  # the last day together, as an ordinal
     today: int = 0  # friendship gained on that day
+    hatched: bool = True
 
     @property
     def level(self) -> int:
@@ -57,7 +58,7 @@ def _parse(raw: object) -> Dict[str, BuddyRecord]:
             if not (math.isfinite(met) and math.isfinite(last_seen)):
                 continue
             records[str(cid)] = BuddyRecord(
-                met=met, last_seen=last_seen,
+                met=met, last_seen=last_seen, hatched=rec.get("hatched") is not False,
                 **{k: max(0, int(rec.get(k, 0))) for k in ("pets", "friendship", "day", "today")},
             )
         except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
@@ -89,7 +90,8 @@ class BuddyMemory:
             return {}
 
     def knows(self, char_id: str) -> bool:
-        return char_id in self.records
+        """Whether you have met, and not only its egg."""
+        return char_id in self.records and self.records[char_id].hatched
 
     def days_away(self, char_id: str) -> float:
         rec = self.records.get(char_id)
@@ -106,6 +108,9 @@ class BuddyMemory:
             rec.day, rec.today = day, 0
             self._grow(rec, NEW_DAY)
         return rec
+
+    def hatch(self, char_id: str, done: bool) -> None:
+        self.meet(char_id).hatched = done
 
     @staticmethod
     def _grow(rec: BuddyRecord, points: int) -> None:
@@ -137,6 +142,7 @@ class BuddyMemory:
             met=min(stored.met, mine.met),
             last_seen=max(stored.last_seen, mine.last_seen),
             pets=stored.pets + mine.pets - before.pets,
+            hatched=stored.hatched or mine.hatched,
         )
         if stored.day < mine.day:
             out.day, out.today = mine.day, 0

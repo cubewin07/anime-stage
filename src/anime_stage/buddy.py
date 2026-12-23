@@ -218,8 +218,10 @@ class BuddySession:
                 self.memory.meet(spec.id),
                 greeting="welcome_back" if known and away >= 1.0 else "greet",
             )
-            if not known and self._hatch and spec.kind == "builtin":
-                mind.hatch_at = tick
+            if not known:
+                hatches = self._hatch and spec.kind == "builtin"
+                mind.hatch_at = tick if hatches else None
+                self.memory.hatch(spec.id, done=not hatches)
             self.minds.append(mind)
         self.focus = 0
         self.show_card = False
@@ -281,6 +283,7 @@ class BuddySession:
                 agent.egg = max(0.0, progress)
                 continue
             mind.hatch_at = None
+            self.memory.hatch(mind.profile.char_id, done=True)
             agent.set_action("jump", duration=1.2, rng=self._rng, particles=ps)
             agent.face_override, agent.face_timer = "surprised", 1.5
             ps.emit_social_burst(agent.x, agent.ground_y_norm - 0.1, "sparkle")
