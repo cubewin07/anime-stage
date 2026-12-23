@@ -7,13 +7,13 @@ area is painted into the frame too, so it looks alike in both renderers.
 from __future__ import annotations
 
 import math
-import textwrap
 from dataclasses import dataclass
 from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 
 from anime_stage.buddy import BuddyMind, BuddyProfile, BuddySession
+from anime_stage.cells import clip, text_width, wrap
 from anime_stage.characters import CharacterAgent
 from anime_stage.memory import DAY_S, LEVELS, BuddyRecord
 from anime_stage.terminal import Overlay
@@ -110,11 +110,6 @@ def darken_cells(frame: np.ndarray, grid: CellGrid, box: CellBox, keep: float = 
         frame[y0:y1, x0:x1] = (patch * int(keep * 256) >> 8).astype(np.uint8)
 
 
-def wrap_text(text: str, width: int) -> List[str]:
-    lines = textwrap.wrap(text, width=max(1, width), break_long_words=True, break_on_hyphens=False)
-    return lines or [""]
-
-
 @dataclass
 class BubbleLayout:
     """Where a speech bubble goes. `inline` is the narrow fallback: a quote on the name row."""
@@ -155,7 +150,7 @@ def layout_bubble(
         width = min(BUBBLE_WIDTH, avail)
         if width < BUBBLE_MIN_WIDTH:
             return None
-        lines = wrap_text(text, min(BUBBLE_WRAP, width - 4))
+        lines = wrap(text, min(BUBBLE_WRAP, width - 4))
         height = len(lines) + 2
         if height > region.height:
             return None
@@ -174,7 +169,7 @@ def layout_bubble(
         width = min(BUBBLE_WIDTH, region.width - 2)
         if width < BUBBLE_MIN_WIDTH:
             return None
-        lines = wrap_text(text, min(BUBBLE_WRAP, width - 4))
+        lines = wrap(text, min(BUBBLE_WRAP, width - 4))
         height = len(lines) + 2
         tail_rows = min(2, (anchor.top - region.top) - height)
         if tail_rows < 1:
@@ -198,7 +193,7 @@ def layout_bubble(
             return placed
 
     cap = max(1, min(NARROW_QUIP_CAP, region.width - 4))
-    quip = text if len(text) <= cap else text[: max(1, cap - 1)] + "…"
+    quip = text if text_width(text) <= cap else clip(text, max(1, cap - 1)) + "…"
     return BubbleLayout(anchor, [f'"{quip}"'], [], inline=True)
 
 
@@ -222,11 +217,11 @@ def _box_overlays(
         overlays.append((r, box.left, "│", border, PANEL_BG))
         used = 0
         for text, fg, attrs in rows[i] if i < len(rows) else ():
-            text = text[: max(0, inner_w - used)]
+            text = clip(text, inner_w - used)
             if not text:
                 continue
             overlays.append((r, box.left + 1 + used, text, fg, PANEL_BG, attrs))
-            used += len(text)
+            used += text_width(text)
         if used < inner_w:
             overlays.append((r, box.left + 1 + used, " " * (inner_w - used), TEXT_COLOR, PANEL_BG))
         overlays.append((r, box.right, "│", border, PANEL_BG))
@@ -304,15 +299,16 @@ def name_overlay(
 ) -> Overlay:
     nickname = "???" if mind.hatching else mind.profile.nickname
     text = f" {nickname} " if focused else nickname
-    text = text[: max(1, region.width)]
+    text = clip(text, max(1, region.width))
+    width = text_width(text)
     row = _name_row(anchor, region)
     center = (anchor.left + anchor.right + 1) // 2
-    col = _clamp(center - len(text) // 2, region.left, region.right - len(text) + 1)
+    col = _clamp(center - width // 2, region.left, region.right - width + 1)
     if focused:
-        box = CellBox(col, row, col + len(text) - 1, row)
+        box = CellBox(col, row, col + width - 1, row)
         fill_cells(frame, grid, box, mind.profile.color)
         return (row, col, text, PANEL_BG, mind.profile.color, "1;3")
-    darken_cells(frame, grid, CellBox(col, row, col + len(text) - 1, row), keep=0.3)
+    darken_cells(frame, grid, CellBox(col, row, col + width - 1, row), keep=0.3)
     return (row, col, text, NAME_COLOR, None, "3")
 
 
@@ -324,11 +320,12 @@ def inline_quip_overlay(
     fading: bool,
     region: CellBox,
 ) -> Overlay:
-    text = layout.lines[0][: max(1, region.width)]
+    text = clip(layout.lines[0], max(1, region.width))
+    width = text_width(text)
     row = _name_row(layout.box, region)
     center = (layout.box.left + layout.box.right + 1) // 2
-    col = _clamp(center - len(text) // 2, region.left, region.right - len(text) + 1)
-    darken_cells(frame, grid, CellBox(col, row, col + len(text) - 1, row), keep=0.35)
+    col = _clamp(center - width // 2, region.left, region.right - width + 1)
+    darken_cells(frame, grid, CellBox(col, row, col + width - 1, row), keep=0.35)
     return (row, col, text, INACTIVE if fading else color, None, "3")
 
 
@@ -347,7 +344,7 @@ def card_rows(profile: BuddyProfile, record: BuddyRecord, inner_w: int, now: flo
         [],
         [(" " + profile.nickname, profile.color, "1")],
     ]
-    rows += [[(" " + line, TEXT_COLOR, "3")] for line in wrap_text(profile.personality, text_w)]
+    rows += [[(" " + line, TEXT_COLOR, "3")] for line in wrap(profile.personality, text_w)]
     rows.append([])
     bar_w = max(4, min(10, text_w - 16))
     for name, value in profile.stats:
@@ -466,11 +463,11 @@ def text_plate(
 ) -> Overlay:
     """A one-line label with a solid background."""
     px_h, px_w = frame.shape[:2]
-    fill_cells(frame, CellGrid(cols, rows, px_w, px_h), CellBox(col, row, col + max(0, len(text) - 1), row), bg)
+    fill_cells(frame, CellGrid(cols, rows, px_w, px_h), CellBox(col, row, col + max(0, text_width(text) - 1), row), bg)
     return (row, col, text, fg, bg, attrs)
 
 
 def toast_overlay(frame: np.ndarray, cols: int, rows: int, text: str) -> Overlay:
     """A short note in the top right corner."""
-    label = f" {text} "[: max(1, cols - 2)]
-    return text_plate(frame, cols, rows, 0, max(0, cols - len(label) - 1), label, attrs="3")
+    label = clip(f" {text} ", max(1, cols - 2))
+    return text_plate(frame, cols, rows, 0, max(0, cols - text_width(label) - 1), label, attrs="3")

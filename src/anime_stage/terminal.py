@@ -19,6 +19,8 @@ from typing import Optional, Sequence, Tuple, Union
 import numpy as np
 from PIL import Image
 
+from anime_stage.cells import char_width, clip
+
 RGB = Tuple[int, int, int]
 # (row, col, text, fg, bg[, attrs]). Without a bg, the picture stays visible behind the text.
 # attrs are SGR parameters such as "3" (italic) or "1;3" (bold italic).
@@ -43,9 +45,9 @@ def _overlay_text(ov: Overlay, cols: int, default_bg: Optional[RGB]) -> str:
     """Escape sequence that prints an overlay, clipped to the screen."""
     row, col, text, fg, bg = ov[:5]
     attrs = ov[5] if len(ov) > 5 else ""  # type: ignore[misc]
-    if col < 0:
-        col, text = 0, text[-col:]
-    text = text[: max(0, cols - col)]
+    while col < 0 and text:
+        col, text = col + char_width(text[0]), text[1:]
+    text = clip(text, cols - col)
     if not text:
         return ""
     bg = default_bg if bg is None else bg

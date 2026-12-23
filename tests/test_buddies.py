@@ -6,6 +6,7 @@ import json
 import os
 import random
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -32,6 +33,7 @@ from anime_stage.buddy_ui import (
     buddy_overlays,
     layout_bubble,
 )
+from anime_stage.cells import clip, text_width, wrap
 from anime_stage.characters import BUILTIN_SPECS, CharacterAgent, CharacterRegistry
 from anime_stage.claude_watch import RESCAN_S, ClaudeSessionWatcher, SessionEvent, events_from_line
 from anime_stage.companion import LINES, Companion, Config
@@ -705,6 +707,36 @@ def test_text_stays_on_the_screen(tmp_path: Path, cols: int, rows: int) -> None:
         assert overlays
         for row, col, text, *_ in overlays:
             assert 0 <= row < rows and 0 <= col and col + len(text) <= cols, (row, col, text)
+
+
+def test_wide_text_is_measured_in_cells(tmp_path: Path) -> None:
+    assert text_width("Zoe\u0301 フリ") == 8 and clip("フリーレン", 5) == "フリ"
+    assert wrap("i blessed it", 9) == ["i blessed", "it"]
+    lines = wrap("もう一度やってみよう ok がんばって", 10)
+    assert all(text_width(line) <= 10 for line in lines)
+    assert "".join(lines).replace(" ", "") == "もう一度やってみようokがんばって"
+
+    stage = Stage(tmp_path, "witch")
+    stage.run(1)
+    mind = stage.minds[0]
+    mind.profile = replace(mind.profile, nickname="フリーレン")
+    stage.session._say(mind, "フリーレンのテストが失敗しました。もう一度やってみよう", True)
+    stage.session.show_card = True
+    stage.session.notify("♥ フリーレン: friend")
+    for cols, rows in ((110, 32), (30, 12), (9, 5)):
+        _, overlays = stage.draw(cols, rows)
+        taken: dict = {}
+        for row, col, text, *_ in overlays:
+            assert 0 <= col and col + text_width(text) <= cols
+            if text.strip():
+                taken.setdefault(row, []).append((col, col + text_width(text)))
+        if cols == 110:
+            for spans in taken.values():
+                spans.sort()
+                assert all(a[1] <= b[0] for a, b in zip(spans, spans[1:])), spans
+    half = HalfBlockRenderer().render_to_ansi(
+        np.zeros((8, 7, 3), dtype=np.uint8), overlays=[(1, 2, "フリーレン", (9, 9, 9), None)])
+    assert "mフリ\x1b" in half
 
 
 def test_overlay_attributes_do_not_leak() -> None:
