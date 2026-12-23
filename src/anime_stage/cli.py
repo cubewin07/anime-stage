@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import random
+import shutil
 import sys
 import time
+from pathlib import Path
 from typing import List, Optional
 
 from anime_stage.app import FEELS, run_stage
@@ -18,6 +20,8 @@ from anime_stage.engine.character import DRAW_BUDGET
 from anime_stage.layouts import render_grid_frame, render_stage_frame
 from anime_stage.memory import BuddyMemory
 from anime_stage.particles import ParticleSystem
+from anime_stage.repo_stage import RepoStage
+from anime_stage.repo_watch import RepoConfigError, RepoWatch, choose_repos, load_repo_config
 from anime_stage.scenes import SCENE_ORDER
 from anime_stage.terminal import HalfBlockRenderer, KittyGraphicsRenderer
 
@@ -130,8 +134,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--mode",
         choices=["stage", "grid"],
-        default="stage",
-        help="Full-screen layout mode (default: stage)",
+        default=None,
+        help="Full-screen layout mode (default: stage, or grid for repositories)",
+    )
+    parser.add_argument(
+        "--repos",
+        action="store_true",
+        help="One character per repository listed in repos.toml; its mood shows how the repository is doing",
+    )
+    parser.add_argument(
+        "--repos-dir",
+        type=Path,
+        metavar="DIR",
+        help="Like --repos, for every git repository found in DIR (three folders deep)",
     )
     parser.add_argument(
         "--scene",
@@ -192,6 +207,23 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _repo_stage(args: argparse.Namespace, registry: CharacterRegistry) -> RepoStage:
+    """The cast for --repos and --repos-dir. Raises RepoConfigError when there is nothing to show."""
+    if shutil.which("git") is None:
+        raise RepoConfigError("git is not installed")
+    config = load_repo_config()
+    if args.repos_dir is not None and not args.repos_dir.expanduser().is_dir():
+        raise RepoConfigError(f"{args.repos_dir} is not a folder")
+    for repo in config.repos:
+        if repo.character is not None and registry.get(repo.character) is None:
+            raise RepoConfigError(f"repos.toml: no character {repo.character}; see anime-stage --list")
+    repos, hidden = choose_repos(config, args.repos_dir, use_config=args.repos)
+    if not repos:
+        where = args.repos_dir or "repos.toml (or use --repos-dir DIR)"
+        raise RepoConfigError(f"no git repositories in {where}")
+    return RepoStage(RepoWatch(repos, config), registry, hidden=hidden)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -233,7 +265,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     try:
         config = load_config()
-    except ConfigError as e:
+        repos = _repo_stage(args, registry) if args.repos or args.repos_dir else None
+    except (ConfigError, RepoConfigError) as e:
         print(f"anime-stage: {e}", file=sys.stderr)
         return 1
     enabled = config.enabled if args.companion is None else args.companion
@@ -241,7 +274,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     return run_stage(
         registry=registry,
         initial_ids=selected_ids,
-        mode=args.mode,
+        mode=args.mode or ("stage" if repos is None else "grid"),
         scene_id=args.scene,
         fps=args.fps,
         open_picker_first=open_picker,
@@ -254,6 +287,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             watcher=None if args.no_watch else ClaudeSessionWatcher(),
             hatch=not args.no_hatch,
         ),
+        repos=repos,
     )
 
 

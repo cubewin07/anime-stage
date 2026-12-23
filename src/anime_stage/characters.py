@@ -288,6 +288,9 @@ class CharacterAgent:
     standing_action: Optional[str] = None  # repeated instead of choosing an action (companion mode)
     muted: bool = False  # no idle chatter
     home_depth: Optional[float] = None  # where to return after standing at the front
+    # Actions with weights to choose from instead of its own ideas (a repository's health).
+    habits: Tuple[Tuple[str, float], ...] = ()
+    repo_ready: bool = False  # has started on its habits
     # Buddy feel: stays in place, mostly rests, and moves on a slow tick.
     calm: bool = False
     awake: bool = False  # talking or being petted: moves smoothly for the moment
@@ -479,6 +482,10 @@ class CharacterAgent:
         assert self.brain is not None
         if self.standing_action is not None:
             return self.standing_action, 3.0
+        if self.habits:
+            actions, weights = zip(*self.habits)
+            action = rng.choices(actions, weights)[0]
+            return action, rng.uniform(8.0, 16.0) if action == "sleep" else rng.uniform(2.2, 4.5)
         if self.calm:
             if self.brain.mood == "sleepy" and self.action != "sleep" and rng.random() < 0.4:
                 return "sleep", rng.uniform(10.0, 25.0)

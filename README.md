@@ -146,6 +146,46 @@ agent_waiting = ["{repo} needs you!"]
 
 anime-stage only listens. Pulse reports the name of a tool or repository, never command lines or prompts. `src/anime_stage/pulse_client.py` is an unchanged copy of the Pulse client for Python.
 
+## Repository characters
+
+One character per git repository. Its mood shows how that repository is doing, and its nameplate gives the details.
+
+```bash
+anime-stage --repos-dir ~/personal   # every git repository in there, up to three folders deep
+anime-stage --repos                  # the ones listed in repos.toml
+```
+
+| Nameplate | When | Character |
+| --- | --- | --- |
+| thriving | A commit in the last 2 days | Excited, sparkles |
+| at work | Uncommitted changes from the last day | Focused, keeps to itself |
+| to push | Commits that no remote has for over a day | Waves; cheers when you push |
+| steady | None of the others | Happy |
+| quiet | No commit for over 14 days | Sleepy, a little dust |
+| paused | `paused = true` | Sleeps, content |
+
+`↑3` is commits to push, `↓2` commits to pull as of your last fetch, and `4h` the age of the last commit on any local branch. A change shows within two minutes. If a folder has more than 12 repositories, those in `repos.toml` and those with the newest commits are shown.
+
+It only reads local git: no network, no fetch, and nothing in your repositories changes. It starts in Grid mode; `l` switches to one shared stage. `p`, `f` and `r` do nothing here.
+
+`~/.config/anime-stage/repos.toml` is optional with `--repos-dir`:
+
+```toml
+[defaults]
+dusty_after_days = 14    # also: thriving_days, unpushed_after_days, poll_seconds, hold_minutes, max_repos
+
+[[repo]]
+path = "~/personal/wallpaper"
+character = "kitsune"    # see anime-stage --list; without it, one that follows from the name
+name = "wallpaper"       # the nameplate; without it, the folder's name
+
+[[repo]]
+path = "~/personal/old-portfolio"
+paused = true
+```
+
+`github`, `related` and `waiting_pr_days` are accepted but not used yet.
+
 ## Controls
 
 ### Picker Screen

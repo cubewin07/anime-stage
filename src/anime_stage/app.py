@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from typing import Iterator, List, Optional, Union
 
 from anime_stage.buddy import TICK_S, BuddySession
@@ -21,6 +21,7 @@ from anime_stage.layouts import chatter_overlays, render_grid_frame, render_stag
 from anime_stage.memory import BuddyMemory
 from anime_stage.particles import ParticleSystem
 from anime_stage.picker import run_picker
+from anime_stage.repo_stage import RepoStage
 from anime_stage.scenes import SCENE_ORDER, SCENES
 from anime_stage.terminal import (
     HalfBlockRenderer,
@@ -72,6 +73,7 @@ def _help_overlays(
     specs: List[CharacterSpec],
     companion: Companion,
     feel: str = "lively",
+    repos: Optional[RepoStage] = None,
 ) -> List[Overlay]:
     """Compact corner keybind overlay shown only when toggled via '?'."""
     names = ", ".join(s.name for s in specs[:3])
@@ -82,7 +84,13 @@ def _help_overlays(
         f" Anime Stage [{feel.upper()} · {mode.upper()} · {SCENES[scene_id].name} · {renderer.mode_name.upper()}{scan_tag} · {speed:.1f}x] ",
         f" Active: {names} ",
     ]
-    if feel == "buddy":
+    if repos is not None:
+        lines[1] = f" Repositories: {repos.status} "
+        lines += [
+            " l: Stage/Grid   b: Backdrop   Space: Burst ",
+            " g: Pixel/Half   c: Scanlines  +/-: Speed   ",
+        ]
+    elif feel == "buddy":
         lines += [
             " Space/h: Pet  t: Talk  Tab/←/→: Focus  i: Card  m: Mute ",
             " p: Picker  l: Stage/Grid   b: Backdrop   f: Lively feel ",
@@ -124,11 +132,13 @@ def run_stage(
     companion: Optional[Companion] = None,
     feel: str = "buddy",
     buddies: Optional[BuddySession] = None,
+    repos: Optional[RepoStage] = None,
 ) -> int:
     """Run the full-screen animated anime stage until the user quits.
 
     feel "buddy": calm companions that rest, talk, remember you and like being petted.
     feel "lively": the characters roam, meet and show off.
+    repos: one character per repository instead, always in the lively feel.
     """
     rng = random.Random()
     crt_enabled = scanlines
@@ -145,9 +155,12 @@ def run_stage(
 
     current_feel = feel if feel in FEELS else FEELS[0]
 
+    if repos is not None:
+        current_feel, open_picker_first = "lively", False
+
     companion = companion or Companion(enabled=False)
     buddies = buddies or BuddySession(BuddyMemory.load())
-    with companion, _saving(buddies.memory), _uncapped_after(), TerminalSession(clear_kitty=True) as session:
+    with repos or nullcontext(), companion, _saving(buddies.memory), _uncapped_after(), TerminalSession(clear_kitty=True) as session:
         if open_picker_first:
             picked = run_picker(
                 session,
@@ -166,7 +179,7 @@ def run_stage(
             current_mode = picked.mode
             current_scene = picked.scene_id
 
-        specs = registry.resolve_selection(selected_ids)
+        specs = repos.specs if repos is not None else registry.resolve_selection(selected_ids)
         if not specs:
             specs = registry.all()[:1]
         stage_particles = ParticleSystem(max_particles=140)
@@ -217,6 +230,12 @@ def run_stage(
             else:
                 companion.update(panel_agents, panel_particles, raw_dt)
 
+            if repos is not None:
+                if current_mode == "stage":
+                    repos.update(agents, [stage_particles] * len(agents), raw_dt)
+                else:
+                    repos.update(panel_agents, panel_particles, raw_dt)
+
             is_kitty = isinstance(renderer, KittyGraphicsRenderer)
             buddy_feel = current_feel == "buddy"
             if buddy_feel:
@@ -263,9 +282,14 @@ def run_stage(
                 overlays.extend(buddy_overlays(buddies, frame, shown, cols, rows))
             elif show_chatter and current_mode == "stage" and is_kitty:
                 overlays.extend(chatter_overlays(agents, px_w, px_h, cols, rows))
+            if repos is not None:
+                on_stage = current_mode == "stage"
+                overlays.extend(
+                    repos.overlays(frame, agents if on_stage else panel_agents, cols, rows, grid=not on_stage)
+                )
             if show_help:
                 overlays.extend(
-                    _help_overlays(cols, rows, current_mode, current_scene, renderer, speed, specs, companion, current_feel)
+                    _help_overlays(cols, rows, current_mode, current_scene, renderer, speed, specs, companion, current_feel, repos)
                 )
             renderer.present(frame, overlays=overlays or None, cols=cols, rows=rows)
 
@@ -283,6 +307,8 @@ def run_stage(
 
             if key in ("q", "ESC", "CTRL_C"):
                 return 0
+            elif repos is not None and key in ("p", "f", "r"):
+                pass  # the cast belongs to the repositories
             elif key == "p":
                 DRAW_BUDGET.begin_tick(None)
                 picked = run_picker(
