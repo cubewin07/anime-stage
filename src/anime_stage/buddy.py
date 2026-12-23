@@ -205,6 +205,7 @@ class BuddySession:
         self._session_at = 0
         self._watched_at = -1
         self._last_speaker = -1
+        self._news: Optional[Tuple[BuddyMind, str]] = None  # what happened while they hatched
 
     def cast(self, specs: Sequence[CharacterSpec], tick: int) -> None:
         """Bring these characters on screen. New ones hatch, old friends greet you."""
@@ -226,6 +227,7 @@ class BuddySession:
         self.focus = 0
         self.show_card = False
         self._last_speaker = -1
+        self._news = None
         self.greet(tick)
 
     def still_here(self) -> None:
@@ -254,10 +256,18 @@ class BuddySession:
         self._long_session = tick >= LONG_SESSION and not pulse  # Pulse knows about breaks
         self._hatch_out(agents, particles, t)
 
+        hatching = any(m.hatching for m in self.minds)
         for agent, mind in zip(agents, self.minds):
-            if agent.chatter and self._may_speak() and not mind.hatching:
-                self._say(mind, agent.chatter, cheerful=False)
+            if agent.chatter and self._may_speak():
+                if hatching:
+                    self._news = (mind, agent.chatter)
+                else:
+                    self._say(mind, agent.chatter, cheerful=False)
             agent.chatter = None
+        if self._news is not None and not hatching:
+            if self._may_speak():
+                self._say(*self._news, cheerful=False)
+            self._news = None
         if self._quiet:
             for mind in self.minds:
                 mind.text = None

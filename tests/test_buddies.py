@@ -465,6 +465,15 @@ def test_lines_from_companion_toml_and_repo_names_are_kept(tmp_path: Path) -> No
     assert said and "app" in said[0]
 
 
+def test_an_agent_that_waits_is_announced_after_hatching(tmp_path: Path) -> None:
+    stage = Stage(tmp_path, "witch", known=False, connected=True)
+    stage.run(2)
+    stage.companion._feed.events.append(Event(topic="state/dev/agents", data={"sessions": {"s": "waiting"}}))
+    assert stage.pulse("dev/agent/waiting", session="s", repo="me/app") == []
+    said = stage.run(5)
+    assert any("app" in line for line in said), said
+
+
 def test_focus_session_keeps_buddies_quiet(tmp_path: Path) -> None:
     stage = Stage(tmp_path)
     stage.run(0.1)
