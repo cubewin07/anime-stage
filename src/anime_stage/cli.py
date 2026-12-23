@@ -158,7 +158,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-watch",
         action="store_true",
-        help="Do not read your local Claude Code transcript (buddies then react to Pulse only)",
+        help="Do not read your local Claude Code transcripts (buddies then react to Pulse only)",
     )
     parser.add_argument(
         "--no-hatch",

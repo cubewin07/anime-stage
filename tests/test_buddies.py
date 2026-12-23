@@ -522,7 +522,7 @@ def test_transcript_lines_become_coarse_events(record: dict, kinds: list) -> Non
     assert [e.kind for e in events_from_line(_line(record))] == kinds
 
 
-def test_watcher_follows_newest_session_from_its_end(tmp_path: Path) -> None:
+def test_watcher_follows_a_session_from_its_end(tmp_path: Path) -> None:
     project = tmp_path / "projects" / "demo"
     project.mkdir(parents=True)
     old = project / "old.jsonl"
@@ -532,7 +532,7 @@ def test_watcher_follows_newest_session_from_its_end(tmp_path: Path) -> None:
     live.write_text(_line(DONE))  # from before we attached
 
     watcher = ClaudeSessionWatcher(tmp_path / "projects")
-    assert watcher.poll() == [] and watcher.path == live
+    assert watcher.poll() == []
     prompt = _line({"type": "user", "message": {"content": "もち Zoë"}}).encode()
     cut = prompt.index("ë".encode()) + 1  # in the middle of a character
     for part, expected in ((_line(TOOL_ERROR).encode() + prompt[:cut], [SessionEvent("error")]),
@@ -540,6 +540,67 @@ def test_watcher_follows_newest_session_from_its_end(tmp_path: Path) -> None:
         with live.open("ab") as fh:
             fh.write(part)
         assert watcher.poll() == expected
+
+
+class Sessions:
+    """Transcripts of several sessions, with a clock."""
+
+    def __init__(self, root: Path) -> None:
+        self.root, self.now = root / "demo", NOON
+        self.root.mkdir()
+        self.watcher = ClaudeSessionWatcher(root, clock=lambda: self.now)
+
+    def write(self, name: str, *texts: str, age: float = 0.0) -> None:
+        when = time.strftime("%Y-%m-%dT%H:%M:%S.123Z", time.gmtime(self.now - age))
+        with (self.root / name).open("a") as fh:
+            for text in texts:
+                fh.write(_line({"type": "user", "message": {"content": text}, "timestamp": when}))
+        os.utime(self.root / name, (self.now, self.now))
+
+    def heard(self, seconds: int) -> list:
+        out = []
+        for _ in range(seconds):
+            self.now += 1.0
+            out += [e.text for e in self.watcher.poll()]
+        return out
+
+
+def test_watcher_hears_every_session_that_is_in_use(tmp_path: Path) -> None:
+    s = Sessions(tmp_path)
+    s.write("a.jsonl", "old")
+    s.write("b.jsonl", "old")
+    assert s.heard(1) == []
+    said, heard = [], []
+    for i in range(30):
+        said.append(f"prompt {i}")
+        s.write("ab"[i % 2] + ".jsonl", said[-1])
+        heard += s.heard(1)
+    assert heard == said
+
+
+def test_watcher_hears_the_first_prompt_of_a_session(tmp_path: Path) -> None:
+    s = Sessions(tmp_path)
+    s.write("resumed.jsonl", "from yesterday")
+    os.utime(s.root / "resumed.jsonl", (NOON - DAY_S, NOON - DAY_S))
+    assert s.heard(3) == []
+    s.write("new.jsonl", "hi mochi")
+    assert s.heard(12) == ["hi mochi"]
+    s.write("resumed.jsonl", "back again")
+    assert s.heard(12) == ["back again"]
+    s.write("copy.jsonl", "from yesterday", age=DAY_S)  # resuming can copy the history
+    s.write("copy.jsonl", "now")
+    assert s.heard(12) == ["now"]
+
+
+def test_watcher_drops_what_it_missed_while_nobody_listened(tmp_path: Path) -> None:
+    s = Sessions(tmp_path)
+    s.write("a.jsonl", "old")
+    s.heard(2)
+    s.write("a.jsonl", "said while the picker was open")
+    s.now += 600
+    assert s.heard(12) == []
+    s.write("a.jsonl", "and now?")
+    assert s.heard(1) == ["and now?"]
 
 
 def test_watcher_without_a_session_looks_only_now_and_then(tmp_path: Path) -> None:
@@ -550,8 +611,8 @@ def test_watcher_without_a_session_looks_only_now_and_then(tmp_path: Path) -> No
     os.utime(stale, (NOON - 7200, NOON - 7200))
     watcher = ClaudeSessionWatcher(tmp_path, clock=lambda: now[0])
     scans = []
-    newest = watcher._newest
-    watcher._newest = lambda: scans.append(1) or newest()
+    transcripts = watcher._transcripts
+    watcher._transcripts = lambda: scans.append(1) or transcripts()
     for _ in range(30):
         assert watcher.poll() == []
         now[0] += 1.0

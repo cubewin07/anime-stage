@@ -111,7 +111,7 @@ Custom characters are stored in `~/.config/anime-stage/custom/` (overridable via
 - **They hatch** the first time you meet them (`--no-hatch` to skip the egg).
 - **They remember you.** Friendship grows a little on every day you spend together, with pets, and with passing tests, commits and pushes, from *new friend* to *inseparable*. It takes days, not a held key. From *best friend* on they say more personal things. All of this is stored in `~/.config/anime-stage/buddies.json`.
 - **They follow your work** through Pulse, as described below, and comment in their own words. Lines that you set in `companion.toml` come first.
-- **Without Pulse**, they follow your newest local Claude Code session instead: edits, test runs, errors, commits. Call one by name in a prompt ("Mochi, look at this") and it answers; that works with Pulse, too. anime-stage only reads the transcript on your computer. It never shows its text, stores it or sends it anywhere. `--no-watch` turns this off, and so does turning off the work companion.
+- **Without Pulse**, they follow your local Claude Code sessions instead: edits, test runs, errors, commits. Call one by name in a prompt ("Mochi, look at this") and it answers; that works with Pulse, too. anime-stage only reads the transcripts on your computer. It never shows their text, stores it or sends it anywhere. `--no-watch` turns this off, and so does turning off the work companion.
 
 ## Work companion
 
