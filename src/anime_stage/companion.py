@@ -158,6 +158,12 @@ def _repo_name(event: Event) -> str:
     return _printable(repo.rsplit("/", 1)[-1], 24)
 
 
+def _is_repeat(event: Event) -> bool:
+    """Whether the event restates what was already known, such as a CI status that is still
+    the same. Versions of Pulse mark this as "refresh" or as "heartbeat"."""
+    return bool(event.data.get("refresh") or event.data.get("heartbeat"))
+
+
 class Feed:
     """Receives events in a thread, so that drawing never waits for Pulse."""
 
@@ -287,7 +293,7 @@ class Companion:
                 # Only the event has the name. Whether the agent waits is up to the state, which
                 # follows right after: Pulse ignores events that arrive too late, and so must we.
                 self._waiting_repos[session] = _repo_name(event)
-        elif event.topic in _REACTIONS and not event.replay and not event.data.get("refresh"):
+        elif event.topic in _REACTIONS and not event.replay and not _is_repeat(event):
             switch, reaction = _REACTIONS[event.topic]
             return reaction if self.config.react[switch] else None
         return None
