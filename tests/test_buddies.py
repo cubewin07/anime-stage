@@ -42,6 +42,7 @@ from anime_stage.particles import ParticleSystem
 from anime_stage.picker import _render_picker_canvas
 from anime_stage.pulse_client import Event
 from anime_stage.scenes import SCENE_ORDER
+from anime_stage.scenes import SCENES as SCENE_NAMES
 from anime_stage.terminal import HalfBlockRenderer, KittyGraphicsRenderer
 
 NOON = 1_800_000_000.0
@@ -718,12 +719,21 @@ def test_overlay_attributes_do_not_leak() -> None:
 
 def test_picker_introduces_the_buddy() -> None:
     specs = CharacterRegistry().all()
-    profile = roll_profile(specs[0].id, owner="test")
+    stella = next(i for i, s in enumerate(specs) if s.id == "witch")
+    profile = roll_profile("witch", owner="test")
 
-    def text(**kw) -> str:
+    def text(cursor=stella, **kw) -> str:
         return "".join(o[2] for o in _render_picker_canvas(
-            100, 30, 100, 60, specs, 0, {specs[0].id}, "stage", "sakura", 0.0, **kw)[1])
+            100, 30, 100, 60, specs, cursor, {specs[0].id}, "stage", "sakura", 0.0, **kw)[1])
 
     buddy = text(feel="buddy", profile=profile)
-    assert "Feel: BUDDY" in buddy and f"{profile.nickname} the" in buddy and profile.stars in buddy
-    assert "Feel: LIVELY" in text(feel="lively", profile=profile)
+    assert "BUDDY" in buddy and "Stella the Starlight Witch" in buddy and profile.stars in buddy
+    assert "the Sakura" not in text(cursor=0, feel="buddy", profile=roll_profile("kitsune", owner="test"))
+    assert "LIVELY" in text(feel="lively", profile=profile)
+
+
+@pytest.mark.parametrize("scene", SCENE_ORDER)
+def test_picker_shows_the_whole_scene_name(scene: str) -> None:
+    specs = CharacterRegistry().all()
+    _, overlays = _render_picker_canvas(100, 30, 100, 60, specs, 0, {s.id for s in specs}, "stage", scene, 0.0)
+    assert SCENE_NAMES[scene].name in "".join(o[2] for o in overlays)

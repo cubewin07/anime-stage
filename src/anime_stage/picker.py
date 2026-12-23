@@ -186,8 +186,7 @@ def _render_picker_canvas(
     overlays.append((0, 0, title.ljust(split_col)[:split_col], (255, 214, 242), (34, 28, 66)))
 
     meta_line = (
-        f" Selected: {len(selected)}/{len(specs)}  "
-        f"Mode: {mode.upper()}  Feel: {feel.upper()}  Scene: {SCENES[scene_id].name}"
+        f" {len(selected)}/{len(specs)} · {mode.upper()} · {feel.upper()} · {SCENES[scene_id].name}"
     )
     overlays.append((1, 0, meta_line[:split_col].ljust(split_col), (168, 224, 255), (26, 22, 50)))
 
@@ -222,7 +221,9 @@ def _render_picker_canvas(
         room = max(1, cols - split_col - 2)
         badge = f" LIVE PREVIEW: {active_spec.name} [{preview_action}] "
         if feel == "buddy" and profile is not None:
-            badge = f" {profile.nickname} the {active_spec.name} " if active_spec.kind == "builtin" else f" {profile.nickname} "
+            badge = f" {active_spec.name} "
+            if profile.nickname not in active_spec.name:
+                badge = f" {profile.nickname} the {active_spec.name} "
             overlays.append((1, split_col + 1, f" {profile.stars} {profile.rarity} "[:room], profile.color, (24, 20, 44)))
         overlays.append((0, split_col + 1, badge[:room], (255, 238, 184), (24, 20, 44)))
 
