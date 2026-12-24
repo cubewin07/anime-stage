@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import time
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Protocol, Set
@@ -11,10 +10,10 @@ import numpy as np
 
 from anime_stage import roster
 from anime_stage.buddy import BuddyProfile, roll_profile
-from anime_stage.characters import CALM_TICK, CharacterRegistry, CharacterSpec
+from anime_stage.characters import CharacterRegistry, CharacterSpec
 from anime_stage.layouts import _draw_ground_shadow, scene_light, snap_pixel_sprite_height
 from anime_stage.scenes import SCENE_ORDER, SCENES, render_scene
-from anime_stage.sprites import alpha_blit, cover_crop_resize, draw_emote
+from anime_stage.sprites import alpha_blit, cover_crop_resize, draw_emote, hop, resting_width
 from anime_stage.terminal import Overlay, TerminalSession, get_size, read_key
 
 
@@ -124,11 +123,8 @@ def _render_picker_canvas(
     )
     stage_idx = int(t / 2.2) % len(preview_cycle)
     preview_action, preview_emote = preview_cycle[stage_idx]
-    preview_pose_t: Optional[float] = None
     if feel == "buddy":  # mostly rests, now and then its quirk
         preview_action, preview_emote = ("quirk" if t % 9.0 > 6.6 else "idle"), None
-        if preview_action == "idle":
-            preview_pose_t = math.floor(t / CALM_TICK) * CALM_TICK
 
     if split_col < cols and active_spec is not None:
         prev_w = max(8, px_w - split_px)
@@ -139,8 +135,10 @@ def _render_picker_canvas(
             panel = cover_crop_resize(raw, prev_w, prev_h)
         else:
             panel = render_scene(preview_scene, prev_h, prev_w, t)
+            # Broad ones (a dragon with its tail) have to fit the width as well.
+            fit_h = int(prev_w * 0.96 / resting_width(active_spec.id))
             sprite_h = snap_pixel_sprite_height(
-                max(16, int(round(prev_h * 0.86))), max(16, prev_h - 4)
+                max(16, min(int(round(prev_h * 0.86)), fit_h)), max(16, prev_h - 4)
             )
             sprite = active_spec.render_sprite(
                 target_h=sprite_h,
@@ -149,17 +147,12 @@ def _render_picker_canvas(
                 special=1.0 if preview_action == "signature" else 0.0,
                 facing=1,
                 action=preview_action,
-                pose_t=preview_pose_t,
                 light=scene_light(preview_scene),
             )
             sh, sw = sprite.shape[:2]
             meta = SCENES.get(preview_scene, SCENES["sakura"])
             foot_y = min(prev_h - 3, int(round(prev_h * (meta.ground_ratio + 0.12))))
-            jump_lift = (
-                int(round(abs(np.sin(t * 4.5)) * prev_h * 0.10))
-                if preview_action == "jump"
-                else 0
-            )
+            jump_lift = int(round(hop(t)[1] * prev_h * 0.10)) if preview_action == "jump" else 0
             _draw_ground_shadow(
                 panel,
                 prev_w // 2,

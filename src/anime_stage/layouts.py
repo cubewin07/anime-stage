@@ -8,6 +8,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 
 from anime_stage.characters import AFTERIMAGE_TINTS, CharacterAgent, CharacterSpec
+from anime_stage.engine.character import BODY_FRACTION, DESIGN_HEIGHT
 from anime_stage.engine.egg import render_egg
 from anime_stage.engine.palette import NEUTRAL_LIGHT, Light
 from anime_stage.particles import ParticleSystem
@@ -18,6 +19,7 @@ from anime_stage.sprites import (
     cover_crop_resize,
     draw_emote,
     draw_speech_bubble_icon,
+    hop,
     resting_bounds,
 )
 
@@ -101,6 +103,14 @@ def _record_boxes(
     agent.region_box = (0, 0, width, height)
 
 
+def _footprint(spec: CharacterSpec) -> float:
+    """Half the width of a character's shadow, as a fraction of the sprite height."""
+    if spec.kind != "builtin":
+        return 0.24
+    left, right, _ = resting_bounds(spec.id)
+    return max(0.20, min(0.36, (right - left) * 0.48))
+
+
 def _render_egg_into_canvas(
     canvas: np.ndarray, agent: CharacterAgent, sprite_h: int, horizon_y: int, floor_span: int, light: Light
 ) -> None:
@@ -145,11 +155,13 @@ def _render_agent_into_canvas(
         _render_egg_into_canvas(canvas, agent, sprite_h, horizon_y, floor_span, light)
         return
     special_amt = min(1.0, agent.special_timer / 1.6) if agent.special_timer > 0 else 0.0
+    body = agent.performer
+    unit = body.character.unit(sprite_h) if body is not None else sprite_h * BODY_FRACTION / DESIGN_HEIGHT
+    agent.fit_stage(width / unit, height / unit)
 
     sprite = agent.spec.render_sprite(
         target_h=sprite_h,
         t=t + agent.phase,
-        pose_t=agent.pose_time(t + agent.phase),
         walking=agent.walking,
         special=special_amt,
         facing=agent.facing,
@@ -158,10 +170,9 @@ def _render_agent_into_canvas(
         squash_x=agent.squash_x,
         squash_y=agent.squash_y,
         expression=agent.face,
-        sway=agent.sway,
         light=light,
-        air=agent.air,
-        landed=agent.landed,
+        talk=agent.lips,
+        live=agent.perform(),
     )
     sh, sw = sprite.shape[:2]
     cx = int(round(agent.x * width))
@@ -170,7 +181,7 @@ def _render_agent_into_canvas(
 
     # Compact pixel contact shadow directly beneath the feet.
     height_shrink = max(0.45, 1.0 - agent.y_offset * 2.2)
-    shadow_rx = max(2, int(round(sh * 0.24 * height_shrink)))
+    shadow_rx = max(2, int(round(sh * _footprint(agent.spec) * height_shrink)))
     shadow_ry = max(1, int(round(sh * 0.045 * height_shrink)))
     _draw_ground_shadow(
         canvas, cx, min(height - 1, foot_y + 1), shadow_rx, shadow_ry, intensity=0.28 * height_shrink
@@ -178,11 +189,13 @@ def _render_agent_into_canvas(
 
     if agent.afterimages:
         tint = AFTERIMAGE_TINTS.get(agent.spec.id, (160, 225, 255))
-        for ax, ay, af, aa in agent.afterimages:
-            ghost = sprite if af == agent.facing else sprite[:, ::-1]
-            gx = int(round(ax * width)) - sw // 2
-            gy = foot_y - int(round(ay * height)) - sh + 1
+        for ax, ay, af, aa, look in agent.afterimages:
+            ghost = look if look is not None else sprite if af == agent.facing else sprite[:, ::-1]
+            gh, gw = ghost.shape[:2]
+            gx = int(round(ax * width)) - gw // 2
+            gy = foot_y - int(round(ay * height)) - gh + 1
             alpha_blit_tinted(canvas, ghost, gx, gy, alpha_scale=aa * 0.65, tint_rgb=tint)
+    agent.last_sprite = sprite
 
     lift_px = int(round(agent.y_offset * height))
     top_y = foot_y - lift_px - sh + 1
@@ -193,15 +206,15 @@ def _render_agent_into_canvas(
     agent.bubble_px = (cx, max(0, top_y + sh // 5))
 
     if agent.emote and agent.emote_timer > 0:
-        emote_y = max(4, top_y + sh // 10)
-        draw_emote(canvas, agent.emote, cx, emote_y, scale=max(1, sh // 32))
+        emote_y = max(4, top_y + sh // 14)
+        draw_emote(canvas, agent.emote, cx, emote_y, scale=max(1, sh // 60))
     elif chatter_icons and agent.chatter:
         from anime_stage import roster
 
         defn = roster.get(agent.spec.id)
         accent = defn.accent if defn is not None else (240, 236, 255)
         bubble_y = max(4, top_y + sh // 9)
-        draw_speech_bubble_icon(canvas, cx, bubble_y, scale=max(1, sh // 48), accent=accent)
+        draw_speech_bubble_icon(canvas, cx, bubble_y, scale=max(1, sh // 60), accent=accent)
 
 
 def render_stage_frame(
@@ -226,7 +239,7 @@ def render_stage_frame(
 
     meta = SCENES.get(scene_id, SCENES["sakura"])
     n = len(agents)
-    scale_factor = 0.66 if n <= 3 else max(0.40, 0.64 - (n - 3) * 0.04)
+    scale_factor = 0.70 if n <= 3 else max(0.42, 0.67 - (n - 3) * 0.04)
     base_sprite_h = max(14, int(round(height * scale_factor)))
     horizon_y = int(height * meta.ground_ratio)
     floor_span = max(2, height - horizon_y - 3)
@@ -338,11 +351,7 @@ def render_grid_frame(
                     )
                     sh, sw = sprite.shape[:2]
                     foot_y = min(cell_h - 3, int(round(cell_h * (meta.ground_ratio + 0.14))))
-                    jump_lift = (
-                        int(round(abs(math.sin(local_t * 4.5)) * cell_h * 0.10))
-                        if cycle_act == "jump"
-                        else 0
-                    )
+                    jump_lift = int(round(hop(local_t)[1] * cell_h * 0.10)) if cycle_act == "jump" else 0
                     _draw_ground_shadow(
                         panel,
                         cell_w // 2,

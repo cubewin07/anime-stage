@@ -107,13 +107,15 @@ def test_jump_physics_squash_and_landing_dust() -> None:
     agent.set_action("jump", duration=1.5, rng=rng, particles=particles)
     assert len(particles.particles) > 0, "Expected takeoff dust particles"
 
-    max_y = 0.0
+    max_y, landing = 0.0, None
     for _ in range(40):
         agent.step(0.03, rng, particles=particles)
         max_y = max(max_y, agent.y_offset)
+        if agent.landed is not None and landing is None:
+            landing = (agent.squash_x, agent.squash_y)
     assert max_y > 0.05, f"Expected airborne arc, max y_offset was {max_y}"
     assert agent.y_offset == 0.0, "Expected agent to return to ground after jump"
-    assert agent.squash_x > 1.0 and agent.squash_y < 1.0, "Expected landing squash"
+    assert landing is not None and landing[0] > 1.0 and landing[1] < 1.0, "Expected landing squash"
 
 
 def test_dash_generates_afterimages_and_moves() -> None:

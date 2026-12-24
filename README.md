@@ -10,7 +10,8 @@ Launch it in an unused terminal pane, pick one or multiple retro pixel-art anime
 
 ## Features
 
-- **Procedural Cel-Shaded Characters:** Every character is drawn from smooth signed-distance shapes posed on a continuous skeleton, then resolved into crisp pixel art at exactly the size the terminal needs — no sprite sheets and no rescaling, so every character shares one pixel grid at any pane size. Hue-shifted material ramps, form shading and cast shadows that follow the scene's key light, coloured selective outlines, rim light, emissive glows, a ¾ view with anime eyes and expressions, and eased keyframe motion played on twos with breathing, blinking, weight shifts and trailing hair, tails, sleeves and scarves.
+- **Procedural Cel-Shaded Characters:** Every character is drawn from smooth outlines posed on a skeleton, then resolved into crisp pixel art at exactly the size the terminal needs — no sprite sheets and no rescaling, so every character shares one pixel grid at any pane size. Hue-shifted material ramps, shading and cast shadows that follow the scene's key light, coloured outlines, rim light and glows, and anime eyes and expressions that are fitted to the pixel grid, so faces stay readable even on tiny sprites.
+- **Simulated Movement:** Hair, tails, scarves, skirts, capes, sleeves and wings are simulated, not drawn into the poses: they stream behind a runner, swing on after a stop and float up in a fall. Bodies have momentum: they lean into a run, skid to a halt, turn around through the front view, wind up before a jump, hang at the top and absorb the landing. Feet stay where they are planted, and actions flow into each other instead of cutting.
 - **Retro Kitty Pixel Grid + TrueColor Half-Block Fallback:** Automatically uses **Kitty Graphics Protocol** in **Herdr**, **Ghostty**, **Kitty**, and **WezTerm** (`--renderer auto`), rendering on a `320px` virtual pixel canvas with dynamic integer upscaling from the terminal's pixel size and zlib raw RGB transport (plus optional CRT scanlines via `c` / `--scanlines`), or falls back to 24-bit Unicode half-blocks (`▀`), where characters are redrawn natively for the coarser grid with simplified faces instead of being shrunk (`g` to toggle live).
 - **Interactive Multi-Select Picker:** Browse all 12 built-in and custom characters with scrolling, view personality traits and quirks, toggle as many as you want with `Space`, and watch a **live animated preview** cycling through quirks, signatures, and emotes before launching.
 - **Buddies:** By default the characters are calm companions in the spirit of Claude Code's `/buddy`: they hatch from an egg, rest beside your work, say something now and then, like being petted, and remember you. See [Buddies](#buddies).
@@ -26,7 +27,7 @@ Launch it in an unused terminal pane, pick one or multiple retro pixel-art anime
   - `witch` — **Starlight Witch**: Pointed-hat magical girl with lavender locks, floating grimoire, star staff & runes
   - `mecha` — **Chibi Mecha**: Classic super-robot with golden V-fin, jet boosters & plasma beam saber
   - `slime` — **King Slime**: Classic RPG crystal-blue slime crowned with jeweled gold & sparkling bounce
-  - `oni` — **Taiko Oni**: Horned festival taiko drummer in a happi coat with spinning drumsticks & shockwave rings
+  - `oni` — **Taiko Oni**: Horned festival taiko drummer in a happi coat with a big drum, spinning drumsticks & shockwave rings
   - `idol` — **Starlight Idol**: Twin-bun pop idol with star mic, spotlight & heart rain
   - `yurei` — **Lantern Yurei**: Shy floating ghost girl with a pale hitodama lantern & wisp swirl
   - `tengu` — **Crow Tengu**: Mountain tengu with crow wings, leaf fan & feather storm
@@ -198,13 +199,15 @@ Characters are code, not bitmaps. The pipeline lives in `src/anime_stage/engine/
 
 | Module | Role |
 |---|---|
-| `raster.py` | Signed-distance shapes (ellipses, tapered capsules, polygons, ribbons) point-sampled onto an indexed canvas of material, tone and part-group buffers, with form shading and cast shadows |
-| `cel.py` | Resolves the indexed canvas to RGBA: key-light rim, separation lines between overlapping parts, ambient tint, coloured outline and glow |
-| `pose.py` / `motion.py` | Continuous joint-angle poses, eased keyframes and the shared motion library (idle, walk, dash, jump, dance, wave, sleep, …) |
-| `figure.py` | The chibi `Humanoid`: skeleton solve with ground contact, body, face and expressions, plus a hair and accessory toolkit |
-| `character.py` | Binds a figure, its materials and its motions, and caches finished frames |
+| `raster.py` | Records smooth outlines, ribbons, folds and pixel stamps, then fills them all at once into a buffer of the visible shape per pixel |
+| `cel.py` | Resolves that buffer to RGBA: core shadow, highlights and cast shadows from the key light, lines between overlapping parts, ambient tint, rim light, coloured outline and glow |
+| `pose.py` / `motion.py` | Joint-angle poses, eased keyframes, walk and run cycles with planted feet (`Gait`), and the shared motion library (idle, walk, dash, jump, dance, wave, sleep, …) |
+| `figure.py` / `face.py` | The `Humanoid`: skeleton with ground contact and leg IK, body and clothes, a hair and accessory toolkit, and pixel-fitted eyes and mouths |
+| `physics.py` | Everything soft: strands (hair, tails, cloth), parts that lag behind, and springs |
+| `performer.py` | A character on stage: blends from one action into the next, turns around, matches the steps to the distance covered, and simulates its soft parts live |
+| `character.py` | Binds a figure, its materials and its motions, prepares the seamless loops, and caches finished frames |
 
-Each file in `src/anime_stage/roster/` subclasses `Humanoid` (or draws its own body, like the slime and the dragon), overrides the hooks it needs (`hair_front`, `outfit`, `headwear`, `held`, …), adds its signature motions and registers a `CharacterDef`.
+Each file in `src/anime_stage/roster/` subclasses `Humanoid` (or draws its own body, like the slime and the dragon), overrides the hooks it needs (`hair_front`, `outfit`, `headwear`, `held`, …), lists its soft parts in `strands` and says where they are attached in `anchors`, adds its signature motions and registers a `CharacterDef`.
 
 Render a contact sheet of every action while you work on a character:
 

@@ -1,7 +1,6 @@
 """Buddy feel: calm companions in the spirit of Claude Code's /buddy.
 
-* They stay where they are, change their pose twice a second, blink, and now and then do
-  their quirk.
+* They stay where they are, breathe, look around, blink, and now and then do their quirk.
 * One at a time says something in a speech bubble that dims before it goes.
 * You can pet them. They remember you, and a friendship grows (memory.py).
 * Rarity, stats and a 1% chance of being shiny are rolled from your username, so your
@@ -35,6 +34,7 @@ RGB = Tuple[int, int, int]
 TICK_S = CALM_TICK
 BUBBLE_SHOW = 20  # a bubble stays for 10 s ...
 FADE_WINDOW = 6  # ... and dims for the last 3
+LIPS_TICKS = 5  # how long the lips move when a bubble appears
 PET_TICKS = 5
 HATCH_TICKS = 10
 CARD_TICKS = 16  # how long a new buddy shows its card
@@ -279,7 +279,7 @@ class BuddySession:
         for agent, mind in zip(agents, self.minds):
             petted = mind.heart_frame(tick) is not None
             talks = mind.speaking(tick) and mind.cheerful
-            agent.awake = petted or mind.speaking(tick)
+            agent.talking = mind.speaking(tick) and tick - mind.said_at < LIPS_TICKS
             if (petted or talks) and agent.face_timer <= 0.0 and agent.action != "sleep":
                 agent.face_override, agent.face_timer = "joy" if petted else "happy", TICK_S
 
@@ -430,7 +430,7 @@ class BuddySession:
         if mind.hatching:
             return
         mind.pet_at = self.tick
-        agent.squash_x, agent.squash_y = 1.12, 0.86  # springs back by itself
+        agent.squash(1.14, 0.85)
         self._wake(agent)
         closer = self._grow(mind, lambda: self.memory.pet(self._ids[self.focus]))
         if closer or self._rng.random() < 0.5:
