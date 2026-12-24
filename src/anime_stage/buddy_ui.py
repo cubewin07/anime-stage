@@ -296,13 +296,15 @@ def name_overlay(
     anchor: CellBox,
     region: CellBox,
     focused: bool,
+    middle: Optional[int] = None,
 ) -> Overlay:
+    """The name below a buddy, centred on the cell column where it stands (not on its tail)."""
     nickname = "???" if mind.hatching else mind.profile.nickname
     text = f" {nickname} " if focused else nickname
     text = clip(text, max(1, region.width))
     width = text_width(text)
     row = _name_row(anchor, region)
-    center = (anchor.left + anchor.right + 1) // 2
+    center = (anchor.left + anchor.right + 1) // 2 if middle is None else middle
     col = _clamp(center - width // 2, region.left, region.right - width + 1)
     if focused:
         box = CellBox(col, row, col + width - 1, row)
@@ -419,6 +421,7 @@ def compose_buddy_ui(
     bubbles: List[Overlay] = []
     for idx, agent, mind, box, region in entries:
         layout: Optional[BubbleLayout] = None
+        middle = region.left + int(agent.x * region.width)
         fading = mind.fading(tick)
         if mind.speaking(tick) and mind.text:
             layout = layout_bubble(
@@ -428,7 +431,7 @@ def compose_buddy_ui(
         if layout is not None and layout.inline:
             names.append(inline_quip_overlay(frame, grid, layout, mind.profile.color, fading, region))
         else:
-            names.append(name_overlay(frame, grid, mind, box, region, focused=focus == idx))
+            names.append(name_overlay(frame, grid, mind, box, region, focused=focus == idx, middle=middle))
             if layout is not None:
                 bubbles.extend(bubble_overlays(frame, grid, layout, mind.profile.color, fading))
         if mind.profile.shiny and not mind.hatching:

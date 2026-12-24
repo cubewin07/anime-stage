@@ -58,7 +58,7 @@ def main(argv: list[str]) -> int:
             chunk += [np.zeros_like(tiles[0])] * (cols - len(chunk))
             rows.append(np.concatenate(chunk, axis=1))
         if args.expressions:
-            et = [ch.render(RenderState(t=0.6, expression=e, blink_seed=0.9), size=args.size) for e in EXPRESSIONS]
+            et = [ch.render(RenderState(t=0.3, expression=e, blink_seed=0.9), size=args.size) for e in EXPRESSIONS]
             for i in range(0, len(et), cols):
                 chunk = et[i : i + cols]
                 chunk += [np.zeros_like(et[0])] * (cols - len(chunk))

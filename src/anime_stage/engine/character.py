@@ -168,7 +168,7 @@ class Character:
         soft = self._soft.rest(self._soft.anchors(self.figure.anchors(rig)))
         return Moment(pose, soft, {n: (0.0, 0.0) for n in LAG_NAMES})
 
-    def prepare(self, name: str, steps: int = 6) -> bool:
+    def prepare(self, name: str, steps: int = 3) -> bool:
         """Build a part of a loop ahead of time, so that no single frame has to wait for all of it."""
         if name in self._loops:
             return True
