@@ -8,14 +8,18 @@ import os
 import random
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
 import numpy as np
 
 from anime_stage.brain import Brain, pick_interaction
 from anime_stage.engine.palette import NEUTRAL_LIGHT, Light
+from anime_stage.engine.performer import MAX_STEP, Cue, Performer
 from anime_stage.particles import ParticleSystem
-from anime_stage.sprites import render_builtin_sprite, scale_rgba_to_height
+from anime_stage.sprites import blink_seed, render_builtin_sprite, scale_rgba_to_height
+
+if TYPE_CHECKING:
+    from anime_stage.roster import CharacterDef
 
 AFTERIMAGE_TINTS: Dict[str, Tuple[int, int, int]] = {
     "kitsune": (255, 165, 210),
@@ -150,13 +154,19 @@ class CharacterSpec:
         squash_x: float = 1.0,
         squash_y: float = 1.0,
         expression: Optional[str] = None,
-        sway: int = 0,
         light: Optional[Light] = None,
         air: Optional[float] = None,
         landed: bool = False,
-        pose_t: Optional[float] = None,
+        talk: bool = False,
+        live: Optional[Performer] = None,
     ) -> np.ndarray:
-        """Render character as an RGBA sprite `target_h` pixels tall."""
+        """Render character as an RGBA sprite `target_h` pixels tall.
+
+        `live` is the performer that has been following an agent; without one the sprite
+        shows the given moment of the action by itself.
+        """
+        if live is not None:
+            return live.render(target_h, t, expression, talk, (squash_x, squash_y), light or NEUTRAL_LIGHT)
         if self.kind == "builtin":
             return render_builtin_sprite(
                 self.id,
@@ -170,11 +180,10 @@ class CharacterSpec:
                 squash_x=squash_x,
                 squash_y=squash_y,
                 expression=expression,
-                sway=sway,
                 light=light or NEUTRAL_LIGHT,
                 air=air,
                 landed=landed,
-                pose_t=pose_t,
+                talk=talk,
             )
         frame = self.sample_custom_frame(t)
         return scale_rgba_to_height(
@@ -184,6 +193,12 @@ class CharacterSpec:
             squash_x=squash_x,
             squash_y=squash_y,
         )
+
+
+def roster_def(char_id: str) -> Optional["CharacterDef"]:
+    from anime_stage import roster
+
+    return roster.get(char_id)
 
 
 def _builtin_specs() -> List[CharacterSpec]:
@@ -249,7 +264,16 @@ class CharacterRegistry:
         return out
 
 
-CALM_TICK = 0.5  # seconds between the poses of a resting buddy
+CALM_TICK = 0.5  # buddies count time in half seconds: bubbles, petting, hatching
+
+# Movement. Speeds are in widths/heights of the stage per second.
+WIND_UP = 0.12  # seconds of crouching before the feet leave the ground
+GRAVITY_UP, GRAVITY_TOP, GRAVITY_DOWN = 2.0, 1.25, 3.1  # slow over the top, heavy on the way down
+HANG_SPEED = 0.17  # what counts as "over the top"
+WALK_ACCEL, DASH_ACCEL, BRAKE, AIR_ACCEL = 0.8, 3.6, 1.6, 0.4
+SPRING_W, SPRING_D = 2.0 * math.pi * 3.4, 0.30  # squash and stretch: stiffness, damping
+LEVITATORS = ("witch", "mecha", "tengu", "yurei")
+_ONE_SHOT = ("jump", "high_five")
 
 
 @dataclass
@@ -260,7 +284,8 @@ class CharacterAgent:
     x: float
     depth: float
     facing: int = 1
-    vx: float = 0.0
+    vx: float = 0.0  # where the character wants to go
+    vel: float = 0.0  # how fast it really moves: it has to get going and to brake
     walking: bool = False
     state_timer: float = 2.0
     phase: float = 0.0
@@ -275,7 +300,10 @@ class CharacterAgent:
     vy: float = 0.0
     squash_x: float = 1.0
     squash_y: float = 1.0
-    afterimages: List[Tuple[float, float, int, float]] = field(default_factory=list)
+    launch: Optional[float] = None  # speed a jump will take off with, while winding up
+    landed: Optional[float] = None  # seconds since a jump touched down
+    # (x, height, facing, alpha, what it looked like)
+    afterimages: List[Tuple[float, float, int, float, Optional[np.ndarray]]] = field(default_factory=list)
     emit_accum: float = 0.0
     ground_y_norm: float = 0.85
     brain: Optional[Brain] = None
@@ -288,17 +316,27 @@ class CharacterAgent:
     standing_action: Optional[str] = None  # repeated instead of choosing an action (companion mode)
     muted: bool = False  # no idle chatter
     home_depth: Optional[float] = None  # where to return after standing at the front
-    # Buddy feel: stays in place, mostly rests, and moves on a slow tick.
-    calm: bool = False
-    awake: bool = False  # talking or being petted: moves smoothly for the moment
+    calm: bool = False  # buddy feel: stays in place and mostly rests
+    talking: bool = False  # lips move for a speech bubble that is shown elsewhere
     egg: Optional[float] = None  # hatching progress 0..1 while still in the egg
     # Where the character and its panel are on the canvas (x0, y0, x1, y1), set when drawn.
     sprite_box: Optional[Tuple[int, int, int, int]] = None
     region_box: Optional[Tuple[int, int, int, int]] = None
+    # Width and height of the stage measured in the figure's own units (it is ~100 tall).
+    span: float = 300.0
+    rise: float = 180.0
+    last_sprite: Optional[np.ndarray] = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.brain is None:
             self.brain = Brain.for_character(self.spec.id)
+        self._take = 0  # counts actions, so that the performer notices a new one
+        self._due = 0.0  # time the performer has not caught up with yet
+        self._squash_v = [0.0, 0.0]
+        self._ghost_accum = 0.0
+        self._lips = 0.0  # seconds the lips still move for the current line
+        self._climb = 0.0  # real vertical speed
+        self._performer: Optional[Performer] = None
 
     @property
     def face(self) -> Optional[str]:
@@ -310,31 +348,65 @@ class CharacterAgent:
         return None
 
     @property
-    def sway(self) -> int:
-        """Hair/tail/scarf trail opposite to horizontal motion (px, -2..2)."""
-        return max(-2, min(2, int(round(-self.vx * 24.0))))
-
-    @property
     def air(self) -> Optional[float]:
         """Vertical velocity in -1..1 while off the ground (drives jump poses), else None."""
         if self.y_offset <= 0.004:
             return None
-        return max(-1.0, min(1.0, self.vy / 0.55))
+        return max(-1.0, min(1.0, self.vy / 0.62))
 
     @property
-    def landed(self) -> bool:
-        """True once a jump has touched down again but the action is still playing out."""
-        return self.action == "jump" and self.y_offset <= 0.004 and self.action_time > 0.25
+    def lips(self) -> bool:
+        """Whether the character is talking right now."""
+        return self.talking or (self.chatter is not None and self._lips > 0.0)
 
-    def pose_time(self, t: float) -> Optional[float]:
-        """Time for looping motions: a calm character at rest changes its pose twice a second."""
-        if self.calm and not self.awake and self.action == "idle":
-            return math.floor(t / CALM_TICK) * CALM_TICK
-        return None
+    # ------------------------------------------------------------ the body on screen
+    @property
+    def performer(self) -> Optional[Performer]:
+        """The simulated body of a built-in character (imported clips have none)."""
+        if self._performer is None and self.spec.kind == "builtin":
+            defn = roster_def(self.spec.id)
+            if defn is not None:
+                self._performer = Performer(defn.character(), blink_seed(defn.id))
+        return self._performer
+
+    def fit_stage(self, span: float, rise: float) -> None:
+        """Tell the character how large the stage is, in its own units. Keeps its pace."""
+        k = self.span / max(1.0, span)
+        if abs(k - 1.0) > 0.01:
+            self.vx *= k
+            self.vel *= k
+        self.span, self.rise = max(1.0, span), max(1.0, rise)
+
+    def perform(self) -> Optional[Performer]:
+        """Let the body catch up with everything that happened since it was last drawn."""
+        body = self.performer
+        if body is None:
+            return None
+        jumping = self.action == "jump"
+        wind_up = 0.14 * min(1.0, self.action_time / WIND_UP) if self.launch is not None else self.action_progress
+        cue = Cue(
+            action=self.action, start=float(self._take), progress=wind_up, facing=self.facing, vx=self.vel * self.span,
+            vy=self._climb * self.rise, air=self.air if jumping else None, landed=self.landed if jumping else None,
+        )
+        due, self._due = self._due, 0.0
+        if due > 4.0 * MAX_STEP:
+            body.advance(due, cue)
+        else:
+            n = max(1, math.ceil(due / MAX_STEP - 1e-6))
+            for _ in range(n):
+                body.advance(due / n, cue)
+        return body
+
+    def pace(self, action: str) -> float:
+        """The speed at which the feet of a walk or run do not slide, in stage widths per second."""
+        body = self.performer
+        m = body.character.motions.get(action) if body is not None else None
+        return (m.speed if m is not None and m.speed > 0.0 else 45.0 if action == "walk" else 190.0) / self.span
 
     def say(self, text: str, duration: float = 2.2) -> None:
         self.chatter = text
         self.chatter_timer = duration
+        self._lips = min(duration, 0.5 + 0.06 * len(text))
 
     @classmethod
     def create_group(
@@ -400,7 +472,10 @@ class CharacterAgent:
         `heading` (1 or -1) is where to walk or dash; by default the character decides.
         """
         rng = rng or random.Random()
+        if action != self.action or action in _ONE_SHOT:
+            self._take += 1
         self.action = action
+        self.launch = self.landed = None
         self.action_time = 0.0
         self.action_duration = max(0.5, duration)
         self.state_timer = self.action_duration
@@ -419,15 +494,13 @@ class CharacterAgent:
             elif rng.random() < 0.45:
                 self.facing *= -1
             speed = self.brain.speed if self.brain is not None else 1.0
-            self.vx = self.facing * rng.uniform(0.045, 0.075) * speed
+            self.vx = self.facing * min(0.30, self.pace("walk") * rng.uniform(0.80, 1.05) * speed)
         elif action == "jump":
             if self.y_offset <= 0.01:
-                self.vy = rng.uniform(0.58, 0.72)
-                self.squash_x = 0.84
-                self.squash_y = 1.20
+                self.launch = rng.uniform(0.66, 0.78)
                 if particles is not None:
                     particles.emit_dust(self.x, self.ground_y_norm, count=5)
-            self.vx = self.facing * rng.uniform(0.025, 0.06)
+            self.vx = self.facing * rng.uniform(0.04, 0.09)
         elif action == "dash":
             if heading is not None:
                 pass
@@ -435,18 +508,13 @@ class CharacterAgent:
                 self.facing = 1
             elif self.x > 0.75:
                 self.facing = -1
-            self.vx = self.facing * rng.uniform(0.22, 0.30)
-            self.squash_x = 1.14
-            self.squash_y = 0.88
+            self.vx = self.facing * min(0.62, self.pace("dash") * rng.uniform(0.72, 0.88))
             if particles is not None:
                 particles.emit_dust(self.x, self.ground_y_norm, count=6)
         elif action == "signature":
             if self.spec.id in ("ronin", "ninja"):
-                self.vx = self.facing * 0.16
-            elif self.spec.id in ("slime", "dragon"):
-                self.vy = 0.56
-                self.vx = self.facing * 0.05
-            elif self.spec.id in ("witch", "mecha", "tengu", "yurei"):
+                self.vx = self.facing * 0.10
+            elif self.spec.id in LEVITATORS:
                 self.vy = 0.38
                 self.vx = self.facing * 0.03
             else:
@@ -456,8 +524,6 @@ class CharacterAgent:
             self.special_timer = max(self.special_timer, duration)
             self.vy = max(self.vy, 0.44)
             self.vx = 0.0
-            self.squash_x = 0.86
-            self.squash_y = 1.18
             emit_character_vfx(self.spec.id, self.x, self._ground_y_for_vfx(), self.facing, particles, burst=True)
         elif action == "dance":
             self.vx = 0.0
@@ -506,6 +572,7 @@ class CharacterAgent:
         self.emote_cooldown = max(0.0, self.emote_cooldown - dt)
         self.face_timer = max(0.0, self.face_timer - dt)
         self.chatter_timer = max(0.0, self.chatter_timer - dt)
+        self._lips = max(0.0, self._lips - dt)
         if self.chatter_timer <= 0.0:
             self.chatter = None
         if self.brain is not None:
@@ -525,18 +592,10 @@ class CharacterAgent:
                 self.brain.target_x = None
                 self.set_action("idle", duration=rng.uniform(1.0, 1.8), rng=rng)
 
-        # Spring squash/stretch smoothly back to (1.0, 1.0).
-        relax = min(1.0, dt * 8.5)
-        self.squash_x += (1.0 - self.squash_x) * relax
-        self.squash_y += (1.0 - self.squash_y) * relax
+        self._spring_back(dt)
+        self.afterimages = [(gx, gy, gf, ga - dt * 1.9, look) for gx, gy, gf, ga, look in self.afterimages if ga - dt * 1.9 > 0.05]
 
-        # Decay existing dash/special afterimages.
-        self.afterimages = [
-            (ax, ay, af, aa - dt * 2.6)
-            for (ax, ay, af, aa) in self.afterimages
-            if aa - dt * 2.6 > 0.05
-        ]
-
+        self._due += dt
         self.action_time += dt
         self.state_timer -= dt
         if self.state_timer <= 0.0 and self.y_offset <= 0.02:
@@ -544,38 +603,8 @@ class CharacterAgent:
             heading = self.brain.heading if self.brain is not None and self.standing_action is None else None
             self.set_action(next_act, duration=next_dur, rng=rng, particles=particles, heading=heading)
 
-        # Horizontal movement & boundary bounce.
-        if abs(self.vx) > 1e-4:
-            self.x += self.vx * dt
-            if self.x <= min_x:
-                self.x = min_x
-                self.facing = 1
-                self.vx = abs(self.vx)
-            elif self.x >= max_x:
-                self.x = max_x
-                self.facing = -1
-                self.vx = -abs(self.vx)
-
-        # Vertical gravity / levitation physics.
-        levitating = (
-            self.spec.id in ("witch", "mecha", "tengu", "yurei")
-            and self.action in ("signature", "special")
-            and self.action_time < self.action_duration * 0.8
-        )
-        if levitating:
-            target_h = 0.16 + math.sin(self.action_time * 4.5) * 0.025
-            self.y_offset += (target_h - self.y_offset) * min(1.0, dt * 5.0)
-            self.vy = 0.0
-        elif self.y_offset > 0.0 or self.vy > 0.0:
-            self.y_offset += self.vy * dt
-            self.vy -= 1.85 * dt
-            if self.y_offset <= 0.0:
-                self.y_offset = 0.0
-                self.vy = 0.0
-                self.squash_x = 1.22
-                self.squash_y = 0.78
-                if particles is not None:
-                    particles.emit_dust(self.x, self.ground_y_norm, count=5)
+        self._move(dt, min_x, max_x)
+        self._fly(dt, particles)
 
         # Record afterimages & emit periodic action VFX.
         self.emit_accum += dt
@@ -584,8 +613,10 @@ class CharacterAgent:
             or self.action == "special"
             or (self.action == "signature" and self.spec.id in ("ronin", "mecha", "ninja", "tengu"))
         )
-        if should_trail and self.emit_accum >= 0.075:
-            self.afterimages.append((self.x, self.y_offset, self.facing, 0.42))
+        self._ghost_accum += dt
+        if should_trail and self._ghost_accum >= 0.055:
+            self._ghost_accum = 0.0
+            self.afterimages.append((self.x, self.y_offset, self.facing, 0.42, self.last_sprite))
             if len(self.afterimages) > 4:
                 self.afterimages.pop(0)
 
@@ -606,6 +637,89 @@ class CharacterAgent:
                     particles.emit_thruster(self.x, self._ground_y_for_vfx(), self.facing, burst=False)
                 else:
                     particles.emit_dust(self.x, self.ground_y_norm, count=2)
+            elif abs(self.vel) > 0.12 and abs(self.vx) < 0.05 and self.y_offset <= 0.0 and self.emit_accum >= 0.07:
+                self.emit_accum = 0.0  # skidding to a halt
+                particles.emit_dust(self.x, self.ground_y_norm, count=2)
+
+    # ------------------------------------------------------------ physics
+    def _spring_back(self, dt: float) -> None:
+        """Squash and stretch swing back to normal, overshooting a little."""
+        n = max(1, math.ceil(dt / 0.012))
+        h = dt / n
+        x, y = self.squash_x - 1.0, self.squash_y - 1.0
+        vx, vy = self._squash_v
+        for _ in range(n):
+            vx += (-SPRING_W * SPRING_W * x - 2.0 * SPRING_D * SPRING_W * vx) * h
+            vy += (-SPRING_W * SPRING_W * y - 2.0 * SPRING_D * SPRING_W * vy) * h
+            x += vx * h
+            y += vy * h
+        self.squash_x, self.squash_y = 1.0 + x, 1.0 + y
+        self._squash_v = [vx, vy]
+
+    def squash(self, x: float, y: float) -> None:
+        """Press the figure flat or pull it long; it springs back by itself."""
+        self.squash_x, self.squash_y = x, y
+        self._squash_v = [0.0, 0.0]
+
+    def _move(self, dt: float, min_x: float, max_x: float) -> None:
+        """Run up, brake, and turn around in time before the edge of the stage."""
+        if abs(self.vx) < 1e-4 and abs(self.vel) < 1e-4:
+            self.vel = 0.0
+            return
+        brake = self.vel * abs(self.vel) / (2.0 * BRAKE)  # how far it would still slide
+        if self.vx > 0.0 and self.x + brake >= max_x:
+            self.facing, self.vx = -1, -self.vx
+        elif self.vx < 0.0 and self.x + brake <= min_x:
+            self.facing, self.vx = 1, -self.vx
+        if self.y_offset > 0.0:
+            rate = AIR_ACCEL
+        elif self.vel * self.vx < 0.0 or abs(self.vx) < abs(self.vel):
+            rate = BRAKE
+        else:
+            rate = DASH_ACCEL if self.action in ("dash", "signature") else WALK_ACCEL
+        self.vel += max(-rate * dt, min(rate * dt, self.vx - self.vel))
+        self.x += self.vel * dt
+        if not min_x <= self.x <= max_x:
+            self.x = max(min_x, min(max_x, self.x))
+            self.vel = 0.0
+
+    def _fly(self, dt: float, particles: Optional[ParticleSystem]) -> None:
+        """Take off, hang over the top for a moment, come down fast, land heavily."""
+        before = self.y_offset
+        if self.landed is not None:
+            self.landed += dt
+        if self.launch is not None and self.action_time >= WIND_UP:
+            self.vy, self.launch = self.launch, None
+            self.vel = self.vx  # the push of the legs also carries it forward
+            self.squash(0.93, 1.08)
+        levitating = (
+            self.spec.id in LEVITATORS
+            and self.action in ("signature", "special")
+            and self.action_time < self.action_duration * 0.8
+        )
+        if levitating:
+            target_h = 0.12 + math.sin(self.action_time * 4.5) * 0.02
+            self.y_offset += (target_h - self.y_offset) * min(1.0, dt * 5.0)
+            self.vy = 0.0
+        elif self.y_offset > 0.0 or self.vy > 0.0:
+            n = max(1, math.ceil(dt / 0.02))
+            h = dt / n
+            for _ in range(n):
+                g = GRAVITY_TOP if abs(self.vy) < HANG_SPEED else GRAVITY_UP if self.vy > 0.0 else GRAVITY_DOWN
+                self.vy -= g * h
+                self.y_offset += self.vy * h
+                if self.y_offset <= 0.0:
+                    self._touch_down(particles)
+                    break
+        self._climb = (self.y_offset - before) / dt
+
+    def _touch_down(self, particles: Optional[ParticleSystem]) -> None:
+        hard = min(1.0, -self.vy / 0.8)
+        self.y_offset = self.vy = 0.0
+        self.landed = 0.0
+        self.squash(1.0 + 0.12 * hard, 1.0 - 0.12 * hard)
+        if particles is not None:
+            particles.emit_dust(self.x, self.ground_y_norm, count=3 + int(5 * hard))
 
 
 def update_agent_interactions(

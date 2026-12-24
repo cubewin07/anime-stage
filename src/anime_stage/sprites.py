@@ -23,8 +23,19 @@ BASE_H = SPRITE
 ACTIONS: Tuple[str, ...] = tuple(BASE_MOTIONS)
 
 
-def _blink_seed(char_id: str) -> float:
+def blink_seed(char_id: str) -> float:
+    """Every character blinks to its own rhythm."""
     return (zlib.crc32(char_id.encode("utf-8")) % 1000) / 97.0
+
+
+HOP_PERIOD = 1.35
+
+
+def hop(t: float) -> Tuple[float, float]:
+    """(progress of the jump motion, height 0..1) of someone who keeps jumping on the spot."""
+    p = (t / HOP_PERIOD) % 1.0
+    k = max(0.0, min(1.0, (p - 0.14) / 0.56))
+    return p, 4.0 * k * (1.0 - k)
 
 
 def render_builtin_sprite(
@@ -39,11 +50,10 @@ def render_builtin_sprite(
     squash_x: float = 1.0,
     squash_y: float = 1.0,
     expression: Optional[str] = None,
-    sway: int = 0,
     light: Light = NEUTRAL_LIGHT,
     air: Optional[float] = None,
     landed: bool = False,
-    pose_t: Optional[float] = None,
+    talk: bool = False,
 ) -> np.ndarray:
     """Finished RGBA sprite for a built-in character, drawn natively `target_h` pixels tall.
 
@@ -62,7 +72,7 @@ def render_builtin_sprite(
         resolved = "idle"
     progress = action_progress
     if resolved == "jump" and air is None and not landed and progress <= 0.0:
-        progress = (t * 4.5 / math.pi) % 1.0  # stateless callers (previews, tiles) hop on a fixed beat
+        progress = hop(t)[0]  # stateless callers (previews, tiles) jump on a fixed beat
     # The figure is always drawn facing right and mirrored, so mirror the light with it.
     sprite_light = (
         light
@@ -73,14 +83,13 @@ def render_builtin_sprite(
     state = RenderState(
         action=resolved,
         t=t,
-        pose_t=pose_t,
         progress=progress,
         expression=expression,
-        sway=sway if facing >= 0 else -sway,
-        blink_seed=_blink_seed(defn.id),
+        blink_seed=blink_seed(defn.id),
         air=air,
         landed=landed,
         squash=(squash_x, squash_y),
+        talk=talk,
     )
     sprite = character.render(state, light=sprite_light, size=max(8, int(target_h)))
     return np.ascontiguousarray(sprite[:, ::-1] if facing < 0 else sprite)
@@ -92,14 +101,13 @@ def render_native_sprite(
     action: str = "idle",
     action_progress: float = 0.0,
     expression: Optional[str] = None,
-    sway: int = 0,
     light: Light = NEUTRAL_LIGHT,
     size: int = SPRITE,
 ) -> np.ndarray:
     """Right-facing sprite at the reference height (or any `size`)."""
     return render_builtin_sprite(
         char_id, size, t, action=action, action_progress=action_progress, expression=expression,
-        sway=sway, light=light,
+        light=light,
     )
 
 

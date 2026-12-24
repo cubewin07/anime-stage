@@ -1,10 +1,19 @@
-"""Character: binds a figure, its materials and its motions, and renders cached sprite frames."""
+"""Character: binds a figure, its materials and its motions, and renders sprite frames.
+
+Two ways lead to a frame:
+
+* **Settled.** While a looping motion simply repeats, so do hair and cloth. Such loops are
+  simulated once, and their frames are drawn once and then come from a cache.
+* **Live.** While anything changes (starting, stopping, turning, jumping, landing) a
+  :class:`~anime_stage.engine.performer.Performer` simulates and draws every frame.
+"""
 
 from __future__ import annotations
 
 import itertools
+import math
 from dataclasses import dataclass
-from typing import Any, Dict, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import numpy as np
 
@@ -13,12 +22,15 @@ from anime_stage.engine.cache import LRUCache
 from anime_stage.engine.cel import resolve
 from anime_stage.engine.face import blink_state, expression
 from anime_stage.engine.palette import NEUTRAL_LIGHT, Light, MaterialTable
+from anime_stage.engine.physics import Lag, Soft, interpolate
 from anime_stage.engine.pose import Pose
 from anime_stage.engine.raster import Canvas
 
 SPRITE = 64  # reference sprite height; any height renders natively
 BODY_FRACTION = 0.80  # a 100-unit figure fills this much of the sprite height
 DESIGN_HEIGHT = 100.0
+BREEZE = 16.0  # how much the air on stage stirs hair and cloth
+LAG_NAMES = ("head", "body", "hand_n", "hand_f")
 
 
 @dataclass
@@ -27,19 +39,49 @@ class RenderState:
 
     action: str = "idle"
     t: float = 0.0
-    pose_t: Optional[float] = None  # time of looping motions if it differs from t (blinks use t)
     progress: float = 0.0
     expression: Optional[str] = None  # overrides the motion's default face
-    sway: int = 0  # secondary-motion sway (-2..2), e.g. from horizontal velocity
     blink_seed: float = 0.0
     air: Optional[float] = None  # vertical velocity -1..1 while off the ground, else None
     landed: bool = False  # touched down again during a jump action
     squash: Tuple[float, float] = (1.0, 1.0)
+    talk: bool = False  # lips move
+
+
+@dataclass
+class Moment:
+    """A body with its soft parts at one instant: all that is needed to draw it."""
+
+    pose: Pose
+    soft: np.ndarray
+    lag: Dict[str, Tuple[float, float]]
+
+
+@dataclass
+class Loop:
+    """One motion with its simulated follow-through, frame by frame."""
+
+    poses: List[Pose]
+    soft: List[np.ndarray]
+    lag: List[Dict[str, Tuple[float, float]]]
+
+    def moment(self, i: int) -> Moment:
+        return Moment(self.poses[i], self.soft[i], self.lag[i])
+
+    def soft_at(self, phase: float) -> np.ndarray:
+        return interpolate(self.soft, phase)
+
+    def lag_at(self, phase: float) -> Dict[str, Tuple[float, float]]:
+        n = len(self.lag)
+        f = (phase % 1.0) * n
+        i, k = int(f) % n, f - int(f)
+        a, b = self.lag[i], self.lag[(i + 1) % n]
+        return {m: (a[m][0] + (b[m][0] - a[m][0]) * k, a[m][1] + (b[m][1] - a[m][1]) * k) for m in a}
 
 
 # Finished frames for every character share one pool, so a solo performer on a large pane
 # and a full cast on a small one get the same memory ceiling.
-FRAME_CACHE: LRUCache = LRUCache(maxsize=16384, max_bytes=64 * 1024 * 1024)
+FRAME_CACHE: LRUCache = LRUCache(maxsize=16384, max_bytes=96 * 1024 * 1024)
 _UIDS = itertools.count(1)
 
 
@@ -72,10 +114,6 @@ class _Packed:
         return out
 
 
-def _q(v: float, step: float) -> float:
-    return round(v / step) * step
-
-
 class Character:
     """A drawable, animatable character."""
 
@@ -93,56 +131,111 @@ class Character:
         self.motions: Dict[str, mo.Motion] = {**mo.BASE_MOTIONS, **(motions or {})}
         self.cache: LRUCache = FRAME_CACHE if cache is None else cache
         self._uid = next(_UIDS)
+        self._loops: Dict[str, Loop] = {}
+        self._soft = Soft(figure.strands)
 
     # ------------------------------------------------------------ posing
     def motion_for(self, action: str) -> mo.Motion:
         return self.motions.get(action) or self.motions["idle"]
 
-    def pose(self, state: RenderState) -> Tuple[Tuple, Pose, str, Optional[str]]:
-        """(cache key, pose, expression name, blink state) for a render state."""
-        motion = self.motion_for(state.action)
-        if state.action == "jump" and state.air is not None:
-            air = max(-1.0, min(1.0, _q(state.air, 0.25)))
-            pose, mkey = mo.airborne(air), ("air", air)
-        elif state.action == "jump" and state.landed:
-            step = min(7, int(max(0.0, min(0.999, state.progress)) * 8))
-            pose, mkey = mo.landed(step / 7.0), ("land", step)
-        else:
-            pose_t = state.t if state.pose_t is None else state.pose_t
-            idx, pose = motion.sample(pose_t, state.progress)
-            mkey = (state.action if state.action in self.motions else "idle", idx)
-        sway = max(-2, min(2, int(state.sway)))
-        if sway:
-            pose = pose.but(sway=pose.sway + 1.7 * sway)
-        expr = state.expression or pose.expression or motion.expression or self.figure.default_expression
+    @staticmethod
+    def jump_phase(state: RenderState, exact: bool = False) -> Optional[float]:
+        """Where in the jump motion a physics state belongs."""
+        if state.air is not None:
+            air = max(-1.0, min(1.0, state.air if exact else round(state.air * 8.0) / 8.0))
+            return 0.44 - 0.20 * air if air >= 0.0 else 0.44 - 0.18 * air
+        if state.landed:
+            return 0.70 + 0.30 * max(0.0, min(1.0, state.progress))
+        return None
+
+    def loop(self, action: str) -> Loop:
+        """The motion with everything soft simulated along. Built when first needed."""
+        name = action if action in self.motions else "idle"
+        hit = self._loops.get(name)
+        if hit is not None:
+            return hit
+        m, fig = self.motions[name], self.figure
+        soft, lag = Soft(fig.strands), Lag(LAG_NAMES)
+        dt = m.period / m.steps
+        velocity = (m.speed, 0.0)
+        frames = Loop([], [], [])
+        # Loops run long enough beforehand that the first frame follows from the last one.
+        warm = m.steps * max(1, int(math.ceil(1.8 / m.period))) if m.loop else 0
+        poses = [m.fn(m.phase(i)) for i in range(m.steps)]
+        rigs = [fig.solve(p) for p in poses]
+        anchors = [soft.anchors(fig.anchors(r)) for r in rigs]
+        places = [lag.places(fig.lag_points(r)) for r in rigs]
+        for step in range(-warm, m.steps):
+            i = step % m.steps
+            soft.advance(anchors[i], dt, velocity, BREEZE)
+            lag.advance(places[i], dt, velocity)
+            if step >= 0:
+                frames.poses.append(poses[i])
+                frames.soft.append(soft.x.copy())
+                frames.lag.append(lag.offsets())
+        self._loops[name] = frames
+        return frames
+
+    def face_of(self, state: RenderState, pose_expression: Optional[str], motion: mo.Motion) -> Tuple[str, Optional[str], bool]:
+        """(expression, blink state, lips open)"""
+        expr = state.expression or pose_expression or motion.expression or self.figure.default_expression
         blink = blink_state(state.t, state.blink_seed) if expression(expr).blinks else None
-        # Squash is snapped around 1.0 so the resting figure is never distorted.
-        sq = tuple(round(1.0 + _q(max(0.6, min(1.4, v)) - 1.0, 0.06), 2) for v in state.squash[:2])
-        return (mkey, sway, expr, blink, sq), pose, expr, blink
+        return expr, blink, state.talk and math.sin(state.t * 19.0) + 0.6 * math.sin(state.t * 7.3) > 0.1
 
     # ------------------------------------------------------------ rendering
     def canvas_size(self, size: int) -> Tuple[int, int]:
-        w = int(round(size * getattr(self.figure, "aspect", 1.25) / 2.0)) * 2
+        w = int(round(size * getattr(self.figure, "aspect", 1.35) / 2.0)) * 2
         return int(size), max(2, w)
 
-    def paint(self, state: RenderState, light: Light = NEUTRAL_LIGHT, size: int = SPRITE) -> Canvas:
-        """Pose the figure and paint it onto a fresh indexed canvas (uncached)."""
-        key, pose, expr, blink = self.pose(state)
+    def draw(self, moment: Moment, expr: str, blink: Optional[str], talk: bool, squash: Tuple[float, float],
+             light: Light, size: int) -> Canvas:
+        """Pose the figure and record it on a fresh canvas."""
         h, w = self.canvas_size(size)
-        scale = size * BODY_FRACTION / DESIGN_HEIGHT * getattr(self.figure, "scale", 1.0)
-        sqx, sqy = key[4]
-        squash = (sqx * (1.0 - 0.05 * pose.squash), sqy * (1.0 + 0.07 * pose.squash))
-        cv = Canvas(h, w, scale, (w / 2.0, h - 1.0), light_dir=light.direction, squash=squash)
-        rig = self.figure.solve(pose, expression(expr), blink)
-        self.figure.draw(cv, rig)
+        fig, pose = self.figure, moment.pose
+        scale = size * BODY_FRACTION / DESIGN_HEIGHT * getattr(fig, "scale", 1.0)
+        stretch = (squash[0] * (1.0 - 0.04 * pose.squash), squash[1] * (1.0 + 0.05 * pose.squash))
+        cv = Canvas(h, w, scale, (w / 2.0, h - 1.0), light_dir=light.direction, squash=stretch)
+        rig = fig.solve(pose, expression(expr), blink)
+        rig.soft = self._soft.split(moment.soft)
+        rig.lag = moment.lag
+        rig.talk = talk
+        fig.fit(rig, scale)
+        fig.draw(cv, rig)
         return cv
+
+    def _step_of(self, state: RenderState) -> Tuple[str, int]:
+        """The motion a state shows and the prepared step it falls on."""
+        name = state.action if state.action in self.motions else "idle"
+        at = self.jump_phase(state) if name == "jump" else None
+        return name, self.motions[name].index(state.t, state.progress if at is None else at)
+
+    @staticmethod
+    def _snapped(squash: Tuple[float, float]) -> Tuple[float, float]:
+        """Squash in steps around 1.0, so that frames repeat and a resting figure is never distorted."""
+        x, y = (round(1.0 + round((max(0.6, min(1.4, v)) - 1.0) / 0.05) * 0.05, 2) for v in squash)
+        return x, y
+
+    def paint(self, state: RenderState, light: Light = NEUTRAL_LIGHT, size: int = SPRITE) -> Canvas:
+        """The recorded canvas of a frame, before shading (uncached)."""
+        name, i = self._step_of(state)
+        moment = self.loop(name).moment(i)
+        expr, blink, talk = self.face_of(state, moment.pose.expression, self.motions[name])
+        return self.draw(moment, expr, blink, talk, self._snapped(state.squash), light, size)
 
     def render(self, state: RenderState, light: Light = NEUTRAL_LIGHT, size: int = SPRITE) -> np.ndarray:
         """Finished RGBA sprite `size` pixels tall, drawn natively at that size. Cached by pose."""
+        return self.render_step(*self._step_of(state), state, light, size)
+
+    def render_step(self, name: str, i: int, state: RenderState, light: Light = NEUTRAL_LIGHT,
+                    size: int = SPRITE) -> np.ndarray:
+        """Step `i` of a motion with the face and squash of `state`."""
         size = max(8, int(size))
-        key = (self._uid, self.pose(state)[0], light.cache_key(), size)
+        moment = self.loop(name).moment(i)
+        expr, blink, talk = self.face_of(state, moment.pose.expression, self.motions[name])
+        squash = self._snapped(state.squash)
 
         def build() -> _Packed:
-            return _Packed(resolve(self.paint(state, light, size), self.table, light))
+            return _Packed(resolve(self.draw(moment, expr, blink, talk, squash, light, size), self.table, light))
 
+        key = (self._uid, name, i, expr, blink, talk, squash, light.cache_key(), size)
         return self.cache.get_or_build(key, build).unpack()
