@@ -16,6 +16,7 @@ QUILLS = 5
 
 
 class Tengu(Humanoid):
+    headroom = 64.0
     lower = "pants"
     eye_slant = 0.6
     default_expression = "smug"
@@ -197,11 +198,11 @@ def _air(pose: Pose, p: float) -> Pose:
 
 
 _GALE_UP = REST.but(
-    turn=0.40, airborne=True, lift=7.0, lean=-0.14, bend=-0.14, twist=-1.2, head_tilt=-0.12, arm_f=(2.75, 0.30), arm_f_front=True, prop_f="leaf",
+    turn=0.40, airborne=True, lift=4.0, lean=-0.14, bend=-0.14, twist=-1.2, head_tilt=-0.12, arm_f=(2.75, 0.30), arm_f_front=True, prop_f="leaf",
     arm_n=(-0.90, 0.70), leg_n=(-0.10, 0.40), leg_f=(0.60, 1.30), foot_n=-0.4, foot_f=-0.4, x={"wing": 1.0, "flap": 0.9, "leaf": -0.5},
 )
 _GALE_DOWN = REST.but(
-    turn=0.65, airborne=True, lift=3.0, lean=0.24, bend=0.14, twist=1.4, head_tilt=0.04, arm_f=(1.05, 0.10), arm_f_front=True, prop_f="leaf",
+    turn=0.65, airborne=True, lift=2.0, lean=0.24, bend=0.14, twist=1.4, head_tilt=0.04, arm_f=(1.05, 0.10), arm_f_front=True, prop_f="leaf",
     arm_n=(-1.40, -0.20), leg_n=(-0.50, 0.50), leg_f=(0.30, 0.90), foot_n=-0.4, foot_f=-0.4, x={"wing": 1.0, "flap": -0.7, "leaf": 1.9},
 )
 
@@ -209,7 +210,7 @@ _GALE_DOWN = REST.but(
 @mo.motion(period=1.25, steps=30, expression="fierce")
 def signature(p: float) -> Pose:
     """Hangs in the air and beats up a storm."""
-    return keyed(p, [(0.0, _GALE_UP), (0.16, _GALE_UP.but(lift=8.0)), (0.36, _GALE_DOWN, mo.rush), (0.56, _GALE_DOWN.but(lift=2.0), mo.snap)], loop=True)
+    return keyed(p, [(0.0, _GALE_UP), (0.16, _GALE_UP.but(lift=5.0)), (0.36, _GALE_DOWN, mo.rush), (0.56, _GALE_DOWN.but(lift=1.0), mo.snap)], loop=True)
 
 
 @mo.motion(period=2.6, steps=52, expression="smug")

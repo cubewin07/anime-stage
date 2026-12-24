@@ -30,6 +30,7 @@ SPRITE = 64  # reference sprite height; any height renders natively
 BODY_FRACTION = 0.80  # a 100-unit figure fills this much of the sprite height
 DESIGN_HEIGHT = 100.0
 BREEZE = 16.0  # how much the air on stage stirs hair and cloth
+SEAM = 8  # steps over which the end of a loop fades into its start
 WARM_UP = 2.2  # seconds until soft parts have forgotten how they started
 LAG_NAMES = ("head", "body", "hand_n", "hand_f")
 
@@ -200,11 +201,20 @@ class Character:
                 yield None
         # Loops start early enough that their first frame follows from the last one.
         warm = int(math.ceil(WARM_UP / dt)) if m.loop else 0
-        for step in range(-warm, m.steps):
+        # Wild motions never repeat exactly, so a loop runs on past its end and fades into its start.
+        fade = min(SEAM, m.steps // 2) if m.loop else 0
+        for step in range(-warm, m.steps + fade):
             i = step % m.steps
             soft.advance(anchors[i], dt, velocity, BREEZE)
             lag.advance(places[i], dt, velocity)
-            if step >= 0:
+            if step >= m.steps:
+                old = (step - m.steps) / fade
+                frames.soft[i] = soft.x + (frames.soft[i] - soft.x) * old
+                frames.lag[i] = {
+                    n: (x + (frames.lag[i][n][0] - x) * old, y + (frames.lag[i][n][1] - y) * old)
+                    for n, (x, y) in lag.offsets().items()
+                }
+            elif step >= 0:
                 frames.poses.append(poses[i])
                 frames.soft.append(soft.x.copy())
                 frames.lag.append(lag.offsets())
@@ -219,22 +229,29 @@ class Character:
 
     # ------------------------------------------------------------ rendering
     def canvas_size(self, size: int) -> Tuple[int, int]:
-        w = int(round(size * getattr(self.figure, "aspect", 1.35) / 2.0)) * 2
+        w = int(round(size * self.figure.aspect / 2.0)) * 2
         return int(size), max(2, w)
+
+    def unit(self, size: int) -> float:
+        """Pixels per unit of the figure in a sprite `size` pixels tall."""
+        fig = self.figure
+        scale = size * BODY_FRACTION / DESIGN_HEIGHT * fig.scale
+        # Where the head grows, the whole figure gives way, so ears and hats stay in the picture.
+        return scale * DESIGN_HEIGHT / (DESIGN_HEIGHT + (fig.growth(scale) - 1.0) * fig.headroom)
 
     def draw(self, moment: Moment, expr: str, blink: Optional[str], talk: bool, squash: Tuple[float, float],
              light: Light, size: int) -> Canvas:
         """Pose the figure and record it on a fresh canvas."""
         h, w = self.canvas_size(size)
         fig, pose = self.figure, moment.pose
-        scale = size * BODY_FRACTION / DESIGN_HEIGHT * getattr(fig, "scale", 1.0)
+        scale = self.unit(size)
         stretch = (squash[0] * (1.0 - 0.04 * pose.squash), squash[1] * (1.0 + 0.05 * pose.squash))
         cv = Canvas(h, w, scale, (w / 2.0, h - 1.0), light_dir=light.direction, squash=stretch)
         rig = fig.solve(pose, expression(expr), blink)
         rig.soft = self._soft.split(moment.soft)
         rig.lag = moment.lag
         rig.talk = talk
-        fig.fit(rig, scale)
+        fig.fit(rig, fig.growth(size * BODY_FRACTION / DESIGN_HEIGHT * fig.scale))
         fig.draw(cv, rig)
         return cv
 

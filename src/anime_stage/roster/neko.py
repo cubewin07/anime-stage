@@ -16,6 +16,8 @@ SKIRT = 5
 
 
 class Neko(Humanoid):
+    aspect = 1.5
+    headroom = 62.0
     lower = "skirt"
     eye_slant = 0.45
     default_expression = "happy"

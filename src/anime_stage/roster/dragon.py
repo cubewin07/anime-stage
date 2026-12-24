@@ -38,6 +38,7 @@ class Dragon(Humanoid):
     brow = "skin"
     scale = 1.12
     aspect = 1.6
+    headroom = 24.0
     strands = {
         "tail": Strand(52, nodes=10, root=3.4, tip=1.15, damp=0.20, curl=-1.25, hook=-0.8, drag=1.4, wind=0.5),
         **{f"finger_{s}{i}": Strand(ln, nodes=4, root=9.0, tip=5.0, damp=0.32, curl=0.35, drag=0.8, wind=0.2)
@@ -72,8 +73,10 @@ class Dragon(Humanoid):
     def body_frame(rig: Rig) -> Frame:
         return Frame(rig.hip, -rig.lean)
 
-    def fit(self, rig: Rig, scale: float) -> None:
-        k = 1.0 + 0.30 * max(0.0, min(1.0, (0.85 - scale) / 0.5))
+    def growth(self, scale: float) -> float:
+        return 1.0 + 0.30 * max(0.0, min(1.0, (0.85 - scale) / 0.5))
+
+    def fit(self, rig: Rig, k: float) -> None:
         rig.head = Frame((rig.head.ox, rig.head.oy + 9.0 * (k - 1.0)), rig.head.rot, k)
 
     def lag_points(self, rig: Rig) -> Dict[str, Point]:

@@ -177,6 +177,7 @@ class Humanoid:
     default_expression = "neutral"
     aspect = 1.35  # sprite canvas width / height
     scale = 1.0  # overall size relative to the standard figure
+    headroom = 50.0  # height above the neck, ears and hat included
 
     strands: Mapping[str, Strand] = {}  # simulated soft parts, anchored by `anchors`
 
@@ -260,9 +261,12 @@ class Humanoid:
             blink=blink, head0=head0,
         )
 
-    def fit(self, rig: Rig, scale: float) -> None:
-        """Optical sizing: enlarge the head on small sprites, like small print uses wider letters."""
-        k = 1.0 + 0.42 * max(0.0, min(1.0, (0.80 - scale) / 0.50))
+    def growth(self, scale: float) -> float:
+        """Optical sizing: the head is this much larger on small sprites, like small print uses wider letters."""
+        return 1.0 + 0.42 * max(0.0, min(1.0, (0.80 - scale) / 0.50))
+
+    def fit(self, rig: Rig, k: float) -> None:
+        """Enlarge the head by `k`."""
         if k > 1.0:
             nx, ny = rig.neck
             hx, hy = rig.head0

@@ -16,6 +16,7 @@ COAT = 5
 
 
 class Ronin(Humanoid):
+    headroom = 62.0
     scale = 1.05
     lower = "pants"
     eye_slant = 0.8

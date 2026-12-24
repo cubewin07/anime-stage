@@ -271,6 +271,7 @@ WIND_UP = 0.12  # seconds of crouching before the feet leave the ground
 GRAVITY_UP, GRAVITY_TOP, GRAVITY_DOWN = 2.0, 1.25, 3.1  # slow over the top, heavy on the way down
 HANG_SPEED = 0.17  # what counts as "over the top"
 WALK_ACCEL, DASH_ACCEL, BRAKE, AIR_ACCEL = 0.8, 3.6, 1.6, 0.4
+ELBOW_ROOM = 38.0  # units of the figure between its middle and the edge of the stage
 SPRING_W, SPRING_D = 2.0 * math.pi * 3.4, 0.30  # squash and stretch: stiffness, damping
 LEVITATORS = ("witch", "mecha", "tengu", "yurei")
 _ONE_SHOT = ("jump", "high_five")
@@ -667,9 +668,10 @@ class CharacterAgent:
             self.vel = 0.0
             return
         brake = self.vel * abs(self.vel) / (2.0 * BRAKE)  # how far it would still slide
-        if self.vx > 0.0 and self.x + brake >= max_x:
+        room = min(0.16, ELBOW_ROOM / self.span)  # large figures turn around earlier
+        if self.vx > 0.0 and self.x + brake >= min(max_x, 1.0 - room):
             self.facing, self.vx = -1, -self.vx
-        elif self.vx < 0.0 and self.x + brake <= min_x:
+        elif self.vx < 0.0 and self.x + brake <= max(min_x, room):
             self.facing, self.vx = 1, -self.vx
         if self.y_offset > 0.0:
             rate = AIR_ACCEL

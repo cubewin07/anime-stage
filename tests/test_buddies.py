@@ -183,19 +183,32 @@ def test_calm_agents_stay_put_and_rest_most_of_the_time() -> None:
     assert "quirk" in seen and seen.count("idle") > 0.7 * len(seen)
 
 
-def test_resting_pose_changes_twice_a_second_but_blinks_are_not_lost() -> None:
+def test_resting_buddies_breathe_smoothly_and_blink() -> None:
     agent = CharacterAgent.create_group(BUILTIN_SPECS[:1], calm=True)[0]
-    agent.set_action("idle", duration=99.0, rng=random.Random(1))
-    assert agent.pose_time(1.0) == agent.pose_time(1.45) == 1.0 and agent.pose_time(1.55) == 1.5
-    agent.awake = True
-    assert agent.pose_time(1.3) is None, "moves smoothly while it talks"
-    agent.awake = False
+    rng = random.Random(1)
+    agent.set_action("idle", duration=99.0, rng=rng)
+    frames = []
+    for i in range(24 * 9):
+        agent.step(1 / 24, rng)
+        frames.append(agent.spec.render_sprite(96, i / 24, live=agent.perform()).tobytes())
+    rested = frames[24 * 3 :]
+    assert agent.performer is not None and agent.performer.settled
+    changes = sum(a != b for a, b in zip(rested, rested[1:]))
+    assert 5 * 6 <= changes <= 14 * 6, "about ten small movements a second"
 
-    def frame(t: float) -> np.ndarray:
-        return agent.spec.render_sprite(96, t, pose_t=1.0)
+    held = {agent.spec.render_sprite(96, t, live=agent.performer).tobytes() for t in np.arange(0.0, 8.0, 1 / 24)}
+    assert len(held) >= 2, "blinks even between two poses"
 
-    ts = np.arange(0.0, 8.0, 1 / 24)
-    assert len({frame(t).tobytes() for t in ts}) >= 2, "blinks between the ticks"
+
+def test_lips_move_while_a_buddy_starts_to_talk() -> None:
+    agent = CharacterAgent.create_group(BUILTIN_SPECS[:1], calm=True)[0]
+    assert not agent.lips
+    agent.say("Hello there!", 4.0)
+    assert agent.lips
+    rng = random.Random(1)
+    for _ in range(60):
+        agent.step(0.05, rng)
+    assert agent.chatter and not agent.lips, "the bubble stays longer than the voice"
 
 
 def test_boxes_do_not_hop_with_the_pose_and_cover_grid_panels() -> None:

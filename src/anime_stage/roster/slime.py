@@ -23,6 +23,7 @@ TOP = 50.0
 class Slime(Humanoid):
     """The pose drives a blob: `x["flat"]` squeezes it (volume stays the same), `x["nub"]` grows an arm."""
 
+    aspect = 1.7
     default_expression = "happy"
     eye_w = 8.0
     eye_h = 11.0
@@ -57,8 +58,11 @@ class Slime(Humanoid):
         fy, fx = self.stretch(pose)
         return (pose.dx + x * fx + pose.lean * y * 0.75, pose.lift + pose.dy + y * fy)
 
-    def fit(self, rig: Rig, scale: float) -> None:
-        rig.head = Frame((rig.head.ox, rig.head.oy), rig.head.rot, 1.0 + 0.25 * max(0.0, min(1.0, (0.8 - scale) / 0.5)))
+    def growth(self, scale: float) -> float:
+        return 1.0 + 0.25 * max(0.0, min(1.0, (0.8 - scale) / 0.5))
+
+    def fit(self, rig: Rig, k: float) -> None:
+        rig.head = Frame((rig.head.ox, rig.head.oy), rig.head.rot, k)
 
     def lag_points(self, rig: Rig) -> Dict[str, Point]:
         return {"head": rig.neck, "body": rig.chest, "hand_n": rig.hand_n, "hand_f": rig.hand_f}
@@ -85,7 +89,9 @@ class Slime(Humanoid):
     # ------------------------------------------------------------ drawing
     def draw(self, cv: Canvas, rig: Rig) -> None:
         pose, d = rig.pose, cv.light_dir
-        self.cloth(cv, self.lines(rig, "cape", CAPE), "cape", 1, form=2.0, scallop=2.0, trim="fur", trim_w=4.0)
+        # On the floor the cape lies in folds rather than flat as paper.
+        cape = [[(p[0], max(p[1], 0.6 + 6.5 * i / (CAPE - 1))) for p in line] for i, line in enumerate(self.lines(rig, "cape", CAPE))]
+        self.cloth(cv, cape, "cape", 1, form=2.0, scallop=2.0, trim="fur", trim_w=4.0)
         self.nub(cv, rig, far=True)
         rim = [self.wobble(rig, x, y) for x, y in DOME]
         left = [self.wobble(rig, -x, y) for x, y in DOME]
@@ -185,9 +191,10 @@ def idle(p: float) -> Pose:
 def _hop(p: float, height: float, squeeze: float, lean: float) -> Pose:
     """One hop: gather, stretch, fly, splat."""
     ks = [
-        (0.0, _blob(squeeze * 1.25, lean=lean * 0.3)), (0.14, _blob(squeeze * 0.85, lean=lean), mo.snap),
-        (0.26, _blob(-squeeze * 0.75, lean=lean * 1.2, lift=height * 0.35), mo.rush), (0.50, _blob(-0.05, lean=lean * 0.4, lift=height), mo.snap),
-        (0.74, _blob(-squeeze * 0.6, lean=-lean * 0.4, lift=height * 0.30), mo.rush), (0.82, _blob(squeeze * 1.3, lean=-lean * 0.2)),
+        (0.0, _blob(squeeze * 1.25, lean=lean * 0.3)), (0.11, _blob(squeeze * 0.85, lean=lean), mo.snap),
+        (0.28, _blob(-squeeze * 0.75, lean=lean * 1.2, lift=height * 0.35), mo.rush), (0.50, _blob(-0.05, lean=lean * 0.4, lift=height), mo.snap),
+        (0.72, _blob(-squeeze * 0.6, lean=-lean * 0.4, lift=height * 0.30), mo.rush), (0.80, _blob(squeeze * 0.15, lean=-lean * 0.3), mo.rush),
+        (0.88, _blob(squeeze * 1.3, lean=-lean * 0.2), mo.snap),
         (1.0, _blob(squeeze * 1.25, lean=lean * 0.3)),
     ]
     return keyed(p, ks)

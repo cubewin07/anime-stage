@@ -13,7 +13,7 @@ from anime_stage.buddy import BuddyProfile, roll_profile
 from anime_stage.characters import CharacterRegistry, CharacterSpec
 from anime_stage.layouts import _draw_ground_shadow, scene_light, snap_pixel_sprite_height
 from anime_stage.scenes import SCENE_ORDER, SCENES, render_scene
-from anime_stage.sprites import alpha_blit, cover_crop_resize, draw_emote, hop
+from anime_stage.sprites import alpha_blit, cover_crop_resize, draw_emote, hop, resting_width
 from anime_stage.terminal import Overlay, TerminalSession, get_size, read_key
 
 
@@ -135,8 +135,10 @@ def _render_picker_canvas(
             panel = cover_crop_resize(raw, prev_w, prev_h)
         else:
             panel = render_scene(preview_scene, prev_h, prev_w, t)
+            # Broad ones (a dragon with its tail) have to fit the width as well.
+            fit_h = int(prev_w * 0.96 / resting_width(active_spec.id))
             sprite_h = snap_pixel_sprite_height(
-                max(16, int(round(prev_h * 0.86))), max(16, prev_h - 4)
+                max(16, min(int(round(prev_h * 0.86)), fit_h)), max(16, prev_h - 4)
             )
             sprite = active_spec.render_sprite(
                 target_h=sprite_h,

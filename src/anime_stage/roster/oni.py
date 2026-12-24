@@ -16,6 +16,7 @@ MANE = 7
 
 
 class Oni(Humanoid):
+    headroom = 72.0  # horns
     scale = 1.03
     lower = "shorts"
     sleeve = "short"

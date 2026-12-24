@@ -18,6 +18,7 @@ SKIRT = 6
 
 
 class Witch(Humanoid):
+    headroom = 88.0  # that hat
     lower = "skirt"
     eye_slant = -0.3
     default_expression = "happy"
@@ -186,7 +187,7 @@ def _wave(pose: Pose, p: float) -> Pose:
 def signature(p: float) -> Pose:
     s, up = wave(p), mo.smooth(p * 4.0) * mo.smooth((1.0 - p) * 6.0)
     return REST.but(
-        turn=0.24, airborne=True, lift=3.0 + 1.6 * s, lean=-0.03, bend=-0.14, twist=-0.6, head_tilt=-0.12,
+        turn=0.24, airborne=True, lift=2.2 + 1.2 * s, lean=-0.03, bend=-0.14, twist=-0.6, head_tilt=-0.12,
         arm_n=(-1.15 - 0.12 * s, -0.30), arm_f=(2.55, 0.15), arm_f_front=True, prop_f="staff",
         leg_n=(-0.12, 0.18), leg_f=(0.22, 0.60), foot_n=-0.5, foot_f=-0.6, expression="fierce" if up > 0.5 else None,
         x={"staff": 0.14 + 0.10 * s, "glow": up, "circle": 0.55 + 0.45 * up, "spin": p, "reach": -23.0},

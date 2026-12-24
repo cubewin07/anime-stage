@@ -155,7 +155,8 @@ def _render_agent_into_canvas(
         _render_egg_into_canvas(canvas, agent, sprite_h, horizon_y, floor_span, light)
         return
     special_amt = min(1.0, agent.special_timer / 1.6) if agent.special_timer > 0 else 0.0
-    unit = sprite_h * BODY_FRACTION / DESIGN_HEIGHT  # pixels per unit of the figure
+    body = agent.performer
+    unit = body.character.unit(sprite_h) if body is not None else sprite_h * BODY_FRACTION / DESIGN_HEIGHT
     agent.fit_stage(width / unit, height / unit)
 
     sprite = agent.spec.render_sprite(

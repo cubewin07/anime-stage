@@ -127,6 +127,15 @@ def resting_bounds(char_id: str) -> Tuple[float, float, float]:
     return xs[0] / w, (xs[-1] + 1) / w, ys[0] / h
 
 
+def resting_width(char_id: str) -> float:
+    """How wide a panel the idle figure needs to stand in its middle, relative to its sprite height."""
+    left, right, _ = resting_bounds(char_id)
+    defn = roster.get(char_id) or roster.get("slime")
+    assert defn is not None
+    h, w = defn.character().canvas_size(SPRITE)
+    return 2.0 * max(0.5 - left, right - 0.5) * w / h
+
+
 def scale_rgba_to_height(
     frame_rgba: np.ndarray,
     target_h: int,

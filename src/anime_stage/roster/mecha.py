@@ -28,6 +28,7 @@ EYES = {  # LED patterns behind the visor, for the near eye (the nose is on the 
 
 
 class Mecha(Humanoid):
+    aspect = 1.5
     default_expression = "neutral"
     lower = "none"
     sh_w = 13.0
@@ -241,7 +242,7 @@ def _dash(p: float) -> Pose:
 
 _READY = REST.but(
     turn=0.50, crouch=3.0, lean=-0.10, bend=-0.10, twist=-1.0, arm_f=(2.60, 0.35), arm_f_front=True, prop_f="saber", arm_n=(-0.80, 1.10),
-    leg_n=(-0.40, 0.10), leg_f=(0.36, 0.30), x={"blade": -0.35, "burn": 0.3, "wing": 0.6, "lit": 1.0, "core": 1.0},
+    leg_n=(-0.40, 0.10), leg_f=(0.36, 0.30), x={"blade": -0.72, "burn": 0.3, "wing": 0.6, "lit": 1.0, "core": 1.0},
 )
 _SLASH = REST.but(
     turn=0.75, dx=5.0, crouch=6.0, lean=0.26, bend=0.12, twist=1.4, arm_f=(1.05, 0.10), arm_f_front=True, prop_f="saber", arm_n=(-1.30, 0.40),
