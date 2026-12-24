@@ -168,6 +168,8 @@ class Performer:
         self._vx = cue.vx
         self.pose = self._weigh(pose, cue, accel, m, dt)
         self._simulate(cue, dt)
+        if m.loop and not self.character.prepare(name):
+            self.quiet = min(self.quiet, SETTLE_AFTER)  # nothing to glide onto yet
         if self.quiet >= SETTLE_AFTER + SETTLE_FOR and m.loop:
             self.settled = True
 
@@ -215,22 +217,30 @@ class Performer:
         self._vx = cue.vx
         self.pose = m.fn(self._phase(cue, m))
         self._shown = np.array(values(self.pose))
-        self._adopt(m)
-        self.settled = m.loop
-        self.quiet = SETTLE_AFTER + SETTLE_FOR if m.loop else 0.0
+        # With a prepared loop there is nothing left to simulate; without one everything soft
+        # starts out hanging still, which nobody has to wait for.
+        self.settled = m.loop and self.character.ready(name)
+        self.quiet = SETTLE_AFTER + SETTLE_FOR if self.settled else 0.0
+        self._adopt(m, self.settled)
 
-    def _adopt(self, m: Motion) -> None:
-        """Take over the state of the prepared loop."""
-        loop, fig = self.character.loop(self.name), self.character.figure
+    def _adopt(self, m: Motion, prepared: bool = True) -> None:
+        """Take over the state of the prepared loop, or start with everything soft at rest."""
+        fig = self.character.figure
         phase = self.clock % 1.0 if m.loop else 0.0
         rig = fig.solve(self.pose)
         self._hip = rig.hip[1]
+        self.soft.reset(self.soft.anchors(fig.anchors(rig)))
+        if not prepared:
+            self.soft.v[..., 0] += m.speed
+            self.lag.reset(self.lag.places(fig.lag_points(rig)))
+            self.lag.v[:, 0] += m.speed
+            return
+        loop = self.character.loop(self.name)
         dt = m.period / m.steps
         x = loop.soft_at(phase)
-        self.soft.reset(self.soft.anchors(fig.anchors(rig)))
         self.soft.x = x
         speed = m.speed
-        self.soft.v = (x - loop.soft_at(phase - 1.0 / m.steps)) / dt if m.loop else np.zeros_like(x)
+        self.soft.v = (x - loop.soft_at(phase - 1.0 / m.steps)) / dt
         self.soft.v[..., 0] += speed
         places = self.lag.places(fig.lag_points(rig))
         self.lag.reset(places)

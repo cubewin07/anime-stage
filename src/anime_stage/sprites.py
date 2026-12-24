@@ -118,7 +118,10 @@ def resting_bounds(char_id: str) -> Tuple[float, float, float]:
     Whatever is attached to a character (bubble, name) uses this, so it does not hop
     around while the character moves.
     """
-    alpha = np.any([render_native_sprite(char_id, t)[:, :, 3] > 0 for t in (0.0, 0.8, 1.6, 2.4)], axis=0)
+    defn = roster.get(char_id) or roster.get("slime")
+    assert defn is not None
+    character = defn.character()
+    alpha = character.draw(character.still(), "neutral", None, False, (1.0, 1.0), NEUTRAL_LIGHT, SPRITE).filled()
     h, w = alpha.shape
     xs, ys = np.flatnonzero(alpha.any(axis=0)), np.flatnonzero(alpha.any(axis=1))
     return xs[0] / w, (xs[-1] + 1) / w, ys[0] / h

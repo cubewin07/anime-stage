@@ -205,15 +205,15 @@ def _render_agent_into_canvas(
     agent.bubble_px = (cx, max(0, top_y + sh // 5))
 
     if agent.emote and agent.emote_timer > 0:
-        emote_y = max(4, top_y + sh // 10)
-        draw_emote(canvas, agent.emote, cx, emote_y, scale=max(1, sh // 32))
+        emote_y = max(4, top_y + sh // 14)
+        draw_emote(canvas, agent.emote, cx, emote_y, scale=max(1, sh // 60))
     elif chatter_icons and agent.chatter:
         from anime_stage import roster
 
         defn = roster.get(agent.spec.id)
         accent = defn.accent if defn is not None else (240, 236, 255)
         bubble_y = max(4, top_y + sh // 9)
-        draw_speech_bubble_icon(canvas, cx, bubble_y, scale=max(1, sh // 48), accent=accent)
+        draw_speech_bubble_icon(canvas, cx, bubble_y, scale=max(1, sh // 60), accent=accent)
 
 
 def render_stage_frame(

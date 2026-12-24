@@ -13,7 +13,7 @@ from __future__ import annotations
 import itertools
 import math
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple
 
 import numpy as np
 
@@ -30,6 +30,7 @@ SPRITE = 64  # reference sprite height; any height renders natively
 BODY_FRACTION = 0.80  # a 100-unit figure fills this much of the sprite height
 DESIGN_HEIGHT = 100.0
 BREEZE = 16.0  # how much the air on stage stirs hair and cloth
+WARM_UP = 2.2  # seconds until soft parts have forgotten how they started
 LAG_NAMES = ("head", "body", "hand_n", "hand_f")
 
 
@@ -132,6 +133,7 @@ class Character:
         self.cache: LRUCache = FRAME_CACHE if cache is None else cache
         self._uid = next(_UIDS)
         self._loops: Dict[str, Loop] = {}
+        self._building: Dict[str, Iterator[Optional[Loop]]] = {}
         self._soft = Soft(figure.strands)
 
     # ------------------------------------------------------------ posing
@@ -151,20 +153,53 @@ class Character:
     def loop(self, action: str) -> Loop:
         """The motion with everything soft simulated along. Built when first needed."""
         name = action if action in self.motions else "idle"
-        hit = self._loops.get(name)
-        if hit is not None:
-            return hit
+        while name not in self._loops:
+            self.prepare(name, 1000)
+        return self._loops[name]
+
+    def ready(self, name: str) -> bool:
+        return name in self._loops
+
+    def still(self, action: str = "idle") -> Moment:
+        """The first pose of a motion with everything soft hanging at rest: needs no simulation."""
+        pose = self.motion_for(action).fn(0.0)
+        rig = self.figure.solve(pose)
+        soft = self._soft.rest(self._soft.anchors(self.figure.anchors(rig)))
+        return Moment(pose, soft, {n: (0.0, 0.0) for n in LAG_NAMES})
+
+    def prepare(self, name: str, steps: int = 6) -> bool:
+        """Build a part of a loop ahead of time, so that no single frame has to wait for all of it."""
+        if name in self._loops:
+            return True
+        work = self._building.get(name)
+        if work is None:
+            work = self._building[name] = self._build(name)
+        for _ in range(steps):
+            loop = next(work)
+            if loop is not None:
+                self._loops[name] = loop
+                del self._building[name]
+                return True
+        return False
+
+    def _build(self, name: str) -> Iterator[Optional[Loop]]:
+        """Simulate a motion step by step; the last thing it yields is the finished loop."""
         m, fig = self.motions[name], self.figure
         soft, lag = Soft(fig.strands), Lag(LAG_NAMES)
         dt = m.period / m.steps
         velocity = (m.speed, 0.0)
         frames = Loop([], [], [])
-        # Loops run long enough beforehand that the first frame follows from the last one.
-        warm = m.steps * max(1, int(math.ceil(1.8 / m.period))) if m.loop else 0
-        poses = [m.fn(m.phase(i)) for i in range(m.steps)]
-        rigs = [fig.solve(p) for p in poses]
-        anchors = [soft.anchors(fig.anchors(r)) for r in rigs]
-        places = [lag.places(fig.lag_points(r)) for r in rigs]
+        poses, anchors, places = [], [], []
+        for i in range(m.steps):
+            pose = m.fn(m.phase(i))
+            rig = fig.solve(pose)
+            poses.append(pose)
+            anchors.append(soft.anchors(fig.anchors(rig)))
+            places.append(lag.places(fig.lag_points(rig)))
+            if i % 4 == 3:
+                yield None
+        # Loops start early enough that their first frame follows from the last one.
+        warm = int(math.ceil(WARM_UP / dt)) if m.loop else 0
         for step in range(-warm, m.steps):
             i = step % m.steps
             soft.advance(anchors[i], dt, velocity, BREEZE)
@@ -173,8 +208,8 @@ class Character:
                 frames.poses.append(poses[i])
                 frames.soft.append(soft.x.copy())
                 frames.lag.append(lag.offsets())
-        self._loops[name] = frames
-        return frames
+            yield None
+        yield frames
 
     def face_of(self, state: RenderState, pose_expression: Optional[str], motion: mo.Motion) -> Tuple[str, Optional[str], bool]:
         """(expression, blink state, lips open)"""
